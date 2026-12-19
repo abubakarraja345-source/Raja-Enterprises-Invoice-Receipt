@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Raja Enterprises RE Monogram">
+  <rect width="512" height="512" rx="96" fill="#183C30" />
+  <rect x="44" y="44" width="424" height="424" rx="68" fill="none" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="10" />
+  <text
+    x="256"
+    y="314"
+    text-anchor="middle"
+    fill="#FFFFFF"
+    font-family="Georgia, 'Times New Roman', serif"
+    font-size="210"
+    font-weight="700"
+    letter-spacing="-6"
+  >RE</text>
+  <line x1="152" y1="358" x2="360" y2="358" stroke="#FFFFFF" stroke-opacity="0.65" stroke-width="8" stroke-linecap="round" />
+</svg>

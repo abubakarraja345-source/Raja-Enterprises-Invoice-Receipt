@@ -1,0 +1,6 @@
+{
+  "name": "Raja Enterprises — Invoice & Receipt Generator",
+  "description": "Offline-ready invoice and receipt generator for Raja Enterprises, Glasgow. Create, preview, save, print, and export professional A4 PDF invoices directly in your browser.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
