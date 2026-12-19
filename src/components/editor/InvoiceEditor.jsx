@@ -1,9 +1,5 @@
 import { Plus, Trash2, RefreshCw } from 'lucide-react';
-import {
-  DOCUMENT_TYPES,
-  PAYMENT_METHODS,
-  INVOICE_TEMPLATES,
-} from '../../constants/defaults.js';
+import { DOCUMENT_TYPES, PAYMENT_METHODS, INVOICE_TEMPLATES } from '../../constants/defaults.js';
 import { formatGBP } from '../../utils/formatters.js';
 import { createEmptyItem } from '../../utils/formatters.js';
 import StatusText from '../common/StatusText.jsx';
@@ -32,7 +28,7 @@ export default function InvoiceEditor({
 
   const updateItem = (index, field, value) => {
     const nextItems = (invoice.items || []).map((item, idx) =>
-      idx === index ? { ...item, [field]: value } : item
+      idx === index ? { ...item, [field]: value } : item,
     );
     onChange({ ...invoice, items: nextItems });
   };
@@ -81,10 +77,14 @@ export default function InvoiceEditor({
   };
 
   const handleMarkPaid = () => {
+    if (totals.amountReceived > 0 && !confirm('Replace the existing payment and any change?'))
+      return;
     updateField('amountReceived', totals.total.toFixed(2));
   };
 
   const handleMarkUnpaid = () => {
+    if (totals.amountReceived > 0 && !confirm('Replace the existing payment and any change?'))
+      return;
     updateField('amountReceived', '0.00');
   };
 
@@ -93,9 +93,7 @@ export default function InvoiceEditor({
       {/* 1. Invoice Information */}
       <section className="p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-[15px] font-semibold text-[#183C30]">
-            Document Details
-          </h2>
+          <h2 className="text-[15px] font-semibold text-[#183C30]">Document Details</h2>
           <div
             className="flex items-center gap-1 p-1 bg-[#F0F2F0] rounded-lg"
             role="group"
@@ -129,6 +127,8 @@ export default function InvoiceEditor({
             <div className="flex gap-2">
               <input
                 id="invoice-number"
+                aria-invalid={Boolean(errors.invoiceNumber)}
+                aria-describedby="invoice-errors"
                 type="text"
                 className="re-input font-mono"
                 value={invoice.invoiceNumber || ''}
@@ -159,14 +159,14 @@ export default function InvoiceEditor({
             </label>
             <input
               id="issue-date"
+              aria-invalid={Boolean(errors.issueDate)}
+              aria-describedby="invoice-errors"
               type="date"
               className="re-input tabular-nums"
               value={invoice.issueDate || ''}
               onChange={(e) => updateField('issueDate', e.target.value)}
             />
-            {errors?.issueDate && (
-              <p className="mt-1 text-xs text-[#B42318]">{errors.issueDate}</p>
-            )}
+            {errors?.issueDate && <p className="mt-1 text-xs text-[#B42318]">{errors.issueDate}</p>}
           </div>
 
           <div>
@@ -175,23 +175,21 @@ export default function InvoiceEditor({
             </label>
             <input
               id="due-date"
+              aria-invalid={Boolean(errors.dueDate)}
+              aria-describedby="invoice-errors"
               type="date"
               className="re-input tabular-nums"
               value={invoice.dueDate || ''}
               onChange={(e) => updateField('dueDate', e.target.value)}
             />
-            {errors?.dueDate && (
-              <p className="mt-1 text-xs text-[#B42318]">{errors.dueDate}</p>
-            )}
+            {errors?.dueDate && <p className="mt-1 text-xs text-[#B42318]">{errors.dueDate}</p>}
           </div>
         </div>
       </section>
 
       {/* 2. Customer Information */}
       <section className="p-5 sm:p-6 space-y-4">
-        <h2 className="text-[15px] font-semibold text-[#183C30]">
-          Customer Details
-        </h2>
+        <h2 className="text-[15px] font-semibold text-[#183C30]">Customer Details</h2>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="sm:col-span-2">
@@ -200,6 +198,8 @@ export default function InvoiceEditor({
             </label>
             <input
               id="customer-name"
+              aria-invalid={Boolean(errors.customerName)}
+              aria-describedby="invoice-errors"
               type="text"
               className="re-input"
               value={invoice.customer?.name || ''}
@@ -245,6 +245,8 @@ export default function InvoiceEditor({
             </label>
             <input
               id="customer-email"
+              aria-invalid={Boolean(errors.customerEmail)}
+              aria-describedby="invoice-errors"
               type="email"
               className="re-input"
               value={invoice.customer?.email || ''}
@@ -261,12 +263,9 @@ export default function InvoiceEditor({
       {/* 3. Items & Services */}
       <section className="p-5 sm:p-6 space-y-4">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-[15px] font-semibold text-[#183C30]">
-            Items and Services
-          </h2>
+          <h2 className="text-[15px] font-semibold text-[#183C30]">Items and Services</h2>
           <span className="text-xs text-[#666E6A] tabular-nums">
-            {(invoice.items || []).length}{' '}
-            {(invoice.items || []).length === 1 ? 'item' : 'items'}
+            {(invoice.items || []).length} {(invoice.items || []).length === 1 ? 'item' : 'items'}
           </span>
         </div>
 
@@ -291,6 +290,8 @@ export default function InvoiceEditor({
                       id={`item-desc-${idx}`}
                       type="text"
                       className="re-input"
+                      aria-invalid={Boolean(errors.itemErrors?.[idx])}
+                      aria-describedby="invoice-errors"
                       value={item.description}
                       onChange={(e) => updateItem(idx, 'description', e.target.value)}
                       placeholder="Describe item or service"
@@ -321,6 +322,8 @@ export default function InvoiceEditor({
                       step="any"
                       inputMode="decimal"
                       className="re-input tabular-nums"
+                      aria-invalid={Boolean(errors.itemErrors?.[idx])}
+                      aria-describedby="invoice-errors"
                       value={item.quantity}
                       onChange={(e) => updateItem(idx, 'quantity', e.target.value)}
                       placeholder="1"
@@ -341,6 +344,8 @@ export default function InvoiceEditor({
                       step="0.01"
                       inputMode="decimal"
                       className="re-input tabular-nums"
+                      aria-invalid={Boolean(errors.itemErrors?.[idx])}
+                      aria-describedby="invoice-errors"
                       value={item.unitPrice}
                       onChange={(e) => updateItem(idx, 'unitPrice', e.target.value)}
                       placeholder="0.00"
@@ -377,9 +382,7 @@ export default function InvoiceEditor({
 
       {/* 4. Discount & VAT */}
       <section className="p-5 sm:p-6 space-y-4">
-        <h2 className="text-[15px] font-semibold text-[#183C30]">
-          Discount and VAT
-        </h2>
+        <h2 className="text-[15px] font-semibold text-[#183C30]">Discount and VAT</h2>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {/* Discount */}
@@ -418,6 +421,8 @@ export default function InvoiceEditor({
               </div>
               <input
                 id="discount-value"
+                aria-invalid={Boolean(errors.discount)}
+                aria-describedby="invoice-errors"
                 type="number"
                 min="0"
                 step="0.01"
@@ -472,9 +477,7 @@ export default function InvoiceEditor({
                 %
               </span>
             </div>
-            {errors?.vatRate && (
-              <p className="text-xs text-[#B42318]">{errors.vatRate}</p>
-            )}
+            {errors?.vatRate && <p className="text-xs text-[#B42318]">{errors.vatRate}</p>}
           </div>
         </div>
 
@@ -490,9 +493,7 @@ export default function InvoiceEditor({
             <div className="flex justify-between text-[#545C58]">
               <span>
                 Discount
-                {totals.discountType === 'percentage'
-                  ? ` (${totals.discountValue}%)`
-                  : ''}
+                {totals.discountType === 'percentage' ? ` (${totals.discountValue}%)` : ''}
               </span>
               <span className="tabular-nums font-medium text-[#222222]">
                 -{formatGBP(totals.discountAmount)}
@@ -519,9 +520,7 @@ export default function InvoiceEditor({
       {/* 5. Payment Information */}
       <section className="p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-[15px] font-semibold text-[#183C30]">
-            Payment Information
-          </h2>
+          <h2 className="text-[15px] font-semibold text-[#183C30]">Payment Information</h2>
           <div className="flex items-center gap-3">
             <div className="text-xs text-[#5C6360]">
               Status: <StatusText status={totals.paymentStatus} />
@@ -603,6 +602,8 @@ export default function InvoiceEditor({
             </div>
             <input
               id="amount-received"
+              aria-invalid={Boolean(errors.amountReceived)}
+              aria-describedby="invoice-errors"
               type="number"
               min="0"
               step="0.01"
@@ -647,9 +648,7 @@ export default function InvoiceEditor({
 
       {/* 6. Additional Information */}
       <section className="p-5 sm:p-6 space-y-4">
-        <h2 className="text-[15px] font-semibold text-[#183C30]">
-          Additional Information
-        </h2>
+        <h2 className="text-[15px] font-semibold text-[#183C30]">Additional Information</h2>
 
         <div>
           <label htmlFor="invoice-template" className="re-label">
@@ -709,7 +708,8 @@ export default function InvoiceEditor({
               Show bank details on document
               {!hasBankConfigured && (
                 <span className="block text-xs text-[#7A7E7B]">
-                  Add your account number and sort code in Settings to display them here.
+                  Bank details are hidden until the bank name, holder, account number and sort code
+                  are complete in the business snapshot.
                 </span>
               )}
             </span>

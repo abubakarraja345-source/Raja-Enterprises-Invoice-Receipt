@@ -6,12 +6,7 @@ import { INVOICE_TEMPLATES } from '../../constants/defaults.js';
 const A4_WIDTH_PX = 793.7;
 const A4_HEIGHT_PX = 1122.5;
 
-export default function InvoicePreview({
-  invoice,
-  settings,
-  onTemplateChange,
-  compact = false,
-}) {
+export default function InvoicePreview({ invoice, settings, onTemplateChange, compact = false }) {
   const containerRef = useRef(null);
   const contentRef = useRef(null);
   const [scale, setScale] = useState(0.62);
@@ -20,8 +15,8 @@ export default function InvoicePreview({
   useEffect(() => {
     const updateScale = () => {
       if (!containerRef.current) return;
-      const availableWidth = containerRef.current.clientWidth - (compact ? 16 : 32);
-      const nextScale = Math.min(1, Math.max(0.32, availableWidth / A4_WIDTH_PX));
+      const availableWidth = containerRef.current.clientWidth - 32;
+      const nextScale = Math.min(1, Math.max(0.1, availableWidth / A4_WIDTH_PX));
       setScale(nextScale);
       const rawHeight = contentRef.current?.scrollHeight || A4_HEIGHT_PX;
       setScaledHeight(rawHeight * nextScale);

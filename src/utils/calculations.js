@@ -1,20 +1,26 @@
+export const decimal = (v, places = 2) =>
+  ['number', 'string'].includes(typeof v) &&
+  new RegExp('^\\d{1,10}(?:\\.\\d{1,' + places + '})?$').test(String(v));
+function ratio(n, m, d) {
+  return Number((BigInt(n) * BigInt(m) + BigInt(d / 2)) / BigInt(d));
+}
 /**
  * Exact currency & invoice calculation utilities using integer pence arithmetic
  * to eliminate IEEE 754 floating-point rounding errors.
  */
 
 export function clampNonNegative(value) {
-  const num = typeof value === 'string' ? parseFloat(value) : Number(value);
-  if (!Number.isFinite(num) || num < 0) return 0;
-  return num;
+  return decimal(value, 4) ? Number(value) : 0;
 }
 
 /**
  * Convert a pound amount (e.g. 12.99) safely into integer pence (1299).
  */
 export function toPence(pounds) {
-  const clean = clampNonNegative(pounds);
-  return Math.round((clean + Number.EPSILON) * 100);
+  const [whole, frac = ''] = String(clampNonNegative(pounds)).split('.');
+  return (
+    Number(whole) * 100 + Number(frac.padEnd(2, '0').slice(0, 2)) + (Number(frac[2]) >= 5 ? 1 : 0)
+  );
 }
 
 /**
@@ -32,14 +38,14 @@ export function fromPence(pence) {
 export function calculateLineTotalPence(quantity, unitPrice) {
   const qty = clampNonNegative(quantity);
   const pricePence = toPence(unitPrice);
-  return Math.round(qty * pricePence + Number.EPSILON);
+  return ratio(pricePence, Math.round(qty * 10000), 10000);
 }
 
 /**
  * Determine automatic payment status from grand total and amount received (in pence).
  */
 export function derivePaymentStatus(totalPence, amountReceivedPence) {
-  if (amountReceivedPence <= 0) {
+  if (totalPence > 0 && amountReceivedPence <= 0) {
     return 'Unpaid';
   }
   if (totalPence <= 0) {
@@ -85,7 +91,7 @@ export function calculateInvoiceTotals({
 
   if (discountType === 'percentage') {
     const cappedPercent = Math.min(rawDiscountValue, 100);
-    discountPence = Math.round((subtotalPence * cappedPercent) / 100 + Number.EPSILON);
+    discountPence = ratio(subtotalPence, toPence(cappedPercent), 10000);
   } else {
     discountPence = toPence(rawDiscountValue);
   }
@@ -100,17 +106,14 @@ export function calculateInvoiceTotals({
   // VAT calculation (disabled by default)
   const vatEnabled = Boolean(vat?.enabled);
   const vatRate = vatEnabled ? Math.min(clampNonNegative(vat?.rate ?? 20), 100) : 0;
-  const vatPence = vatEnabled
-    ? Math.round((taxableAmountPence * vatRate) / 100 + Number.EPSILON)
-    : 0;
+  const vatPence = vatEnabled ? ratio(taxableAmountPence, toPence(vatRate), 10000) : 0;
 
   const totalPence = taxableAmountPence + vatPence;
 
   // Payment, balance due, cash change
   const amountReceivedPence = toPence(amountReceived);
   const balanceDuePence = Math.max(0, totalPence - amountReceivedPence);
-  const changePence =
-    paymentMethod === 'Cash' ? Math.max(0, amountReceivedPence - totalPence) : 0;
+  const changePence = paymentMethod === 'Cash' ? Math.max(0, amountReceivedPence - totalPence) : 0;
   const paymentStatus = derivePaymentStatus(totalPence, amountReceivedPence);
 
   return {

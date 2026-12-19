@@ -2,7 +2,7 @@
 
 ## Overview
 
-The application is a 100% client-side, static-exportable React Single Page Application written in plain JavaScript/JSX (no TypeScript, no server runtime, no external database, no API keys). It uses Vite with modular feature directories so it can be migrated to Next.js App Router (`output: "export"`) with minimal refactoring.
+The application is a 100% client-side, static-exportable React Single Page Application written in plain JavaScript/JSX (no TypeScript, no server runtime, no external database, no API keys). Vite builds a static application. Production service worker updates wait for open clients to close.
 
 ## Directory Structure
 
@@ -49,15 +49,14 @@ src/
 
 ## Precision Arithmetic
 
-All calculations in `src/utils/calculations.js` convert pounds into integer pence (`Math.round((value + Number.EPSILON) * 100)`) before adding, subtracting, discounting, applying optional VAT, or computing balance due and cash change. This prevents JavaScript floating-point errors (e.g. `0.1 + 0.2 = 0.30000000000000004`).
+Quantities allow up to four decimals. GBP inputs, discounts and rates allow two. Values are unsigned decimal strings or numbers. Round half up to pence per line, then discount, then VAT on the discounted subtotal using BigInt products. Subtotal and total are limited to £9,999,999,999.99. Reject non-cash overpayment. Cap cash collections at total. Zero balance is paid.
 
-## Data Integrity & Snapshots
+## Data integrity
 
-- Unique index (`&invoiceNumber`) in IndexedDB prevents duplicate invoice numbers at the storage layer in addition to form-level validation.
-- Each saved invoice embeds a `businessSnapshot` capturing company info, bank info, logo, signature, and thank-you message at the time of creation so future settings changes never retroactively mutate issued documents.
-- Editing an existing invoice updates it in place via `id`; duplicating creates a new record with a freshly generated unique invoice number and resets payment status to unpaid (unless total is £0.00).
+RajaEnterprisesDB v2 adds a unique trimmed lowercase key, revision and counters. The upgrade aborts on a legacy collision. Resolve conflicting numbers in the previous release and retry. The read-check-write transaction also updates counters, snapshots current settings on insert and retains historical snapshots on edits. React observes committed changes. App owns a 300 ms draft debounce and flushes on navigation or visibility changes. New and edit drafts differ by record ID. A successful editor save removes the draft in the same transaction.
 
-## Print & PDF Pipeline
+Backups use a consistent read transaction. A v1 file has no counters. Rebuild these from the records and normalise zero-total status. Both versions require matching totals and valid fields, dates and image data. Restore validates before a single replacement transaction and allocates fresh local IDs. CSV quotes dangerous formula prefixes and includes an Excel BOM.
 
-- **Print (`window.print()`)**: `@media print` rules in `src/index.css` hide all application chrome and render only `#invoice-print-area` at exact `210mm × 297mm` A4 portrait dimensions.
-- **PDF Export (`src/utils/pdfGenerator.js`)**: Renders selectable vector text via `jsPDF`, uses `jspdf-autotable` for multi-page item lists with repeated headers on every page, embeds logos/signatures (rasterizing the default RE monogram onto an offscreen canvas), guards page breaks for totals/bank/signature sections, and supports native mobile sharing via the Web Share API with download fallback.
+## Output
+
+A root portal hosts the single print document until afterprint. HTML and jsPDF paginate independently. jsPDF uses built-in Latin fonts, wrapping text and repeating item headers. Only explicit user sharing passes a file to the system share sheet. Network fonts and development service workers are disabled.

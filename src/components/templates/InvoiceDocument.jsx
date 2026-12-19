@@ -5,7 +5,7 @@ import ClassicCorporateTemplate from './ClassicCorporateTemplate.jsx';
 import ModernMinimalTemplate from './ModernMinimalTemplate.jsx';
 import ElegantBusinessTemplate from './ElegantBusinessTemplate.jsx';
 
-export default function InvoiceDocument({ invoice, settings, id = 'invoice-print-area' }) {
+export default function InvoiceDocument({ invoice, settings, id }) {
   const totals = useMemo(() => calculateInvoiceTotals(invoice || {}), [invoice]);
 
   const snapshot = useMemo(() => {

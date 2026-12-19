@@ -1,4 +1,8 @@
-import { DEFAULT_COMPANY_INFO, DEFAULT_BANK_INFO, DEFAULT_INVOICE_PREFERENCES } from '../constants/defaults.js';
+import {
+  DEFAULT_COMPANY_INFO,
+  DEFAULT_BANK_INFO,
+  DEFAULT_INVOICE_PREFERENCES,
+} from '../constants/defaults.js';
 
 const gbpFormatter = new Intl.NumberFormat('en-GB', {
   style: 'currency',
@@ -163,11 +167,10 @@ export function formatAddressLines(company) {
 }
 
 export function hasBankDetails(bank) {
-  if (!bank) return false;
   return Boolean(
-    bank.bankName?.trim() ||
-      bank.accountHolder?.trim() ||
-      bank.accountNumber?.trim() ||
-      bank.sortCode?.trim()
+    bank?.bankName?.trim() &&
+    bank.accountHolder?.trim() &&
+    /^\d{8}$/.test(bank.accountNumber?.replace(/ /g, '')) &&
+    /^\d{6}$/.test(bank.sortCode?.replace(/[ -]/g, '')),
   );
 }

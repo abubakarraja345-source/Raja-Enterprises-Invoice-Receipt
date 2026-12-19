@@ -1,13 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import {
-  Save,
-  Download,
-  Printer,
-  RotateCcw,
-  Eye,
-  Pencil,
-  Share2,
-} from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Save, Download, Printer, RotateCcw, Eye, Pencil, Share2 } from 'lucide-react';
 import InvoiceEditor from '../components/editor/InvoiceEditor.jsx';
 import InvoicePreview from '../components/preview/InvoicePreview.jsx';
 import ConfirmDialog from '../components/common/ConfirmDialog.jsx';
@@ -17,7 +9,6 @@ import {
   saveInvoiceRecord,
   getAllInvoiceNumbers,
   generateNextInvoiceNumber,
-  saveDraft,
   clearDraft,
 } from '../db/operations.js';
 import { createInitialInvoice, hasBankDetails } from '../utils/formatters.js';
@@ -25,6 +16,9 @@ import { downloadInvoicePdf, shareOrDownloadInvoicePdf } from '../utils/pdfGener
 
 export default function CreateInvoicePage({
   invoice,
+  flush,
+  setBusy,
+  onPrint,
   settings,
   isDirty,
   onInvoiceChange,
@@ -41,31 +35,17 @@ export default function CreateInvoicePage({
   const totals = useMemo(() => calculateInvoiceTotals(invoice || {}), [invoice]);
   const isEditing = invoice?.id !== null && invoice?.id !== undefined;
   const hasBankConfigured = hasBankDetails(
-    invoice?.businessSnapshot?.bankInformation || settings?.bankInformation
+    invoice?.businessSnapshot?.bankInformation || settings?.bankInformation,
   );
-  const canShare =
-    typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+  const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
-  // Auto-save unfinished new invoice drafts to IndexedDB (debounced)
-  useEffect(() => {
-    if (!invoice || isEditing || !isDirty) return;
-    const timer = setTimeout(() => {
-      saveDraft(invoice);
-    }, 650);
-    return () => clearTimeout(timer);
-  }, [invoice, isEditing, isDirty]);
-
-  // Warn before closing tab if unsaved changes exist
-  useEffect(() => {
-    if (!isDirty) return;
-    const handleBeforeUnload = (e) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [isDirty]);
-
+  function ready() {
+    if (!isEditing || isDirty || !validateInvoice(invoice).isValid) {
+      onNotify('Save a valid invoice before downloading, sharing or printing.', 'error');
+      return false;
+    }
+    return true;
+  }
   const handleFieldChange = (next) => {
     onInvoiceChange(next);
     if (Object.keys(errors).length > 0) {
@@ -99,30 +79,32 @@ export default function CreateInvoicePage({
 
   const handleSave = async () => {
     if (saving) return;
+    setBusy(true);
     setSaving(true);
     try {
       const ok = await runValidation();
       if (!ok) return;
 
-      const saved = await saveInvoiceRecord(invoice, settings);
-      await clearDraft();
+      await flush();
+      const saved = await saveInvoiceRecord(invoice, null, true);
       onSaved?.(saved, isEditing);
       onNotify?.(
         isEditing
           ? `Updated ${saved.invoiceNumber} successfully.`
           : `Saved ${saved.invoiceNumber} successfully.`,
-        'success'
+        'success',
       );
     } catch (err) {
       console.error(err);
       onNotify?.(err?.message || 'Could not save invoice.', 'error');
     } finally {
       setSaving(false);
+      setBusy(false);
     }
   };
 
   const handleDownloadPdf = async () => {
-    if (busyPdf) return;
+    if (busyPdf || !ready()) return;
     setBusyPdf(true);
     try {
       const { filename } = await downloadInvoicePdf(invoice, settings);
@@ -136,7 +118,7 @@ export default function CreateInvoicePage({
   };
 
   const handleSharePdf = async () => {
-    if (busyPdf) return;
+    if (busyPdf || !ready()) return;
     setBusyPdf(true);
     try {
       const result = await shareOrDownloadInvoicePdf(invoice, settings);
@@ -154,11 +136,11 @@ export default function CreateInvoicePage({
   };
 
   const handlePrint = () => {
-    window.print();
+    if (ready()) onPrint(invoice);
   };
 
   const handleRequestClear = () => {
-    if (!isDirty && !isEditing) {
+    if (!isDirty) {
       handleConfirmClear();
       return;
     }
@@ -168,22 +150,35 @@ export default function CreateInvoicePage({
   const handleConfirmClear = async () => {
     setConfirmClearOpen(false);
     setErrors({});
-    await clearDraft();
-    const nextNum = await generateNextInvoiceNumber();
-    const fresh = createInitialInvoice(nextNum, settings);
-    onResetInvoice?.(fresh);
-    setMobileMode('edit');
-    onNotify?.('Form cleared for a new invoice.', 'info');
+    setBusy(true);
+    try {
+      await flush();
+      const nextNum = await generateNextInvoiceNumber();
+      await clearDraft();
+      const fresh = createInitialInvoice(nextNum, settings);
+      onResetInvoice?.(fresh);
+      setMobileMode('edit');
+      onNotify?.('Form cleared for a new invoice.', 'info');
+    } catch (err) {
+      onNotify(err.message, 'error');
+    } finally {
+      setBusy(false);
+    }
   };
 
   if (!invoice) {
-    return (
-      <div className="p-8 text-sm text-[#5C6360]">Loading invoice editor…</div>
-    );
+    return <div className="p-8 text-sm text-[#5C6360]">Loading invoice editor…</div>;
   }
 
   return (
     <div className="max-w-[1600px] mx-auto px-4 sm:px-6 py-5 sm:py-6">
+      {Object.keys(errors).length > 0 && (
+        <p role="alert" id="invoice-errors" className="text-red-800">
+          {Object.values(errors)
+            .filter((x) => typeof x === 'string')
+            .join(' ')}
+        </p>
+      )}
       {/* Page Header & Actions */}
       <div className="no-print flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4 pb-5 mb-5 border-b border-[#E2E6E3]">
         <div className="min-w-0">
@@ -196,8 +191,8 @@ export default function CreateInvoicePage({
             {isEditing
               ? 'Saving updates the existing record without creating a duplicate.'
               : isDirty
-              ? 'Unsaved changes are automatically backed up as a draft in this browser.'
-              : 'Fill in the details on the left to preview your A4 document live.'}
+                ? 'Draft autosaves locally. Save before exporting.'
+                : 'Fill in the details on the left to preview your A4 document live.'}
           </p>
         </div>
 
@@ -208,9 +203,7 @@ export default function CreateInvoicePage({
               type="button"
               onClick={() => setMobileMode('edit')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
-                mobileMode === 'edit'
-                  ? 'bg-white text-[#183C30] shadow-sm'
-                  : 'text-[#545C58]'
+                mobileMode === 'edit' ? 'bg-white text-[#183C30] shadow-sm' : 'text-[#545C58]'
               }`}
             >
               <Pencil className="w-3.5 h-3.5" />
@@ -220,9 +213,7 @@ export default function CreateInvoicePage({
               type="button"
               onClick={() => setMobileMode('preview')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
-                mobileMode === 'preview'
-                  ? 'bg-white text-[#183C30] shadow-sm'
-                  : 'text-[#545C58]'
+                mobileMode === 'preview' ? 'bg-white text-[#183C30] shadow-sm' : 'text-[#545C58]'
               }`}
             >
               <Eye className="w-3.5 h-3.5" />
@@ -236,7 +227,7 @@ export default function CreateInvoicePage({
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium text-[#4A524E] bg-white border border-[#D5DBD7] rounded-lg hover:bg-[#F4F6F5] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            <span>Clear Form</span>
+            <span>{isEditing ? 'New Invoice' : 'Clear Form'}</span>
           </button>
 
           <button
@@ -299,7 +290,7 @@ export default function CreateInvoicePage({
           />
         </div>
 
-        {/* Live A4 Preview: always in DOM for clean printing on both mobile & desktop */}
+        {/* Live A4 Preview: scaled for mobile and desktop */}
         <div
           className={`lg:col-span-6 xl:col-span-7 lg:sticky lg:top-6 ${
             mobileMode === 'preview' ? 'block' : 'hidden lg:block print:block'
@@ -309,9 +300,7 @@ export default function CreateInvoicePage({
             <InvoicePreview
               invoice={invoice}
               settings={settings}
-              onTemplateChange={(tpl) =>
-                handleFieldChange({ ...invoice, template: tpl })
-              }
+              onTemplateChange={(tpl) => handleFieldChange({ ...invoice, template: tpl })}
             />
           </div>
         </div>

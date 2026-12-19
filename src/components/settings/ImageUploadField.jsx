@@ -1,8 +1,9 @@
+import { safeImage } from '../../utils/images.js';
 import { useRef } from 'react';
 import { Upload, Trash2 } from 'lucide-react';
 
 const MAX_BYTES = 2 * 1024 * 1024;
-const ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/svg+xml'];
+const ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
 
 export default function ImageUploadField({
   label,
@@ -21,7 +22,7 @@ export default function ImageUploadField({
     if (!file) return;
 
     if (!ALLOWED_TYPES.includes(file.type)) {
-      onError?.('Please choose a PNG, JPG, WebP, or SVG image.');
+      onError?.('Please choose a PNG, JPG, WebP image.');
       return;
     }
     if (file.size > MAX_BYTES) {
@@ -32,7 +33,9 @@ export default function ImageUploadField({
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
-        onChange(reader.result);
+        safeImage(reader.result)
+          .then(onChange)
+          .catch((err) => onError?.(err.message));
       }
     };
     reader.onerror = () => {
@@ -67,7 +70,7 @@ export default function ImageUploadField({
           <input
             ref={inputRef}
             type="file"
-            accept="image/png,image/jpeg,image/webp,image/svg+xml"
+            accept="image/png,image/jpeg,image/webp"
             className="hidden"
             onChange={handleFile}
           />

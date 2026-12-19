@@ -1,3 +1,7 @@
+import { createPortal } from 'react-dom';
+import { clearDraft, saveDraft } from './db/operations.js';
+import { validateInvoice } from './utils/validation.js';
+import { useRef } from 'react';
 import { useCallback, useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import db from './db/database.js';
@@ -8,7 +12,6 @@ import {
   duplicateInvoiceById,
   toggleInvoicePaymentStatus,
   getDraft,
-  mergeWithDefaultSettings,
 } from './db/operations.js';
 import { DEFAULT_SETTINGS, LOCAL_STORAGE_KEYS } from './constants/defaults.js';
 import { createInitialInvoice, buildBusinessSnapshot } from './utils/formatters.js';
@@ -44,8 +47,12 @@ export default function App() {
 
   // Live reactive query for saved invoices from IndexedDB
   const invoices = useLiveQuery(async () => {
-    const rows = await db.invoices.toArray();
-    return rows.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    try {
+      const rows = await db.invoices.toArray();
+      return rows.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    } catch (err) {
+      return { error: err.message };
+    }
   }, []);
 
   const notify = useCallback((message, type = 'success') => {
@@ -64,16 +71,26 @@ export default function App() {
   const bootstrapApp = useCallback(async () => {
     try {
       setBootError(null);
+      await db.open();
       const loadedSettings = await getSettings();
       setSettings(loadedSettings);
 
       const savedDraft = await getDraft();
       if (savedDraft?.invoiceData) {
-        setEditorInvoice(savedDraft.invoiceData);
+        const draft = savedDraft.invoiceData;
+        setEditorInvoice(
+          draft.id ? draft : { ...draft, businessSnapshot: buildBusinessSnapshot(loadedSettings) },
+        );
+        notify(
+          'Recovered unfinished ' +
+            (draft.id ? 'edit' : 'invoice') +
+            '. Review the number and details before saving.',
+          'info',
+        );
         setEditorDirty(true);
       } else {
         const nextNum = await generateNextInvoiceNumber(
-          loadedSettings.invoicePreferences.invoicePrefix
+          loadedSettings.invoicePreferences.invoicePrefix,
         );
         setEditorInvoice(createInitialInvoice(nextNum, loadedSettings));
         setEditorDirty(false);
@@ -81,10 +98,9 @@ export default function App() {
     } catch (err) {
       console.error('Initialization error:', err);
       setBootError(
-        'Could not open local browser storage. Please ensure cookies/storage are enabled and reload the page.'
+        err.message ||
+          'Could not open local browser storage. Please ensure cookies/storage are enabled and reload the page.',
       );
-      setSettings(mergeWithDefaultSettings(null));
-      setEditorInvoice(createInitialInvoice('RE-000001', DEFAULT_SETTINGS));
     }
   }, []);
 
@@ -101,13 +117,62 @@ export default function App() {
     }
   }, [activePage]);
 
+  const [busy, setBusy] = useState(false);
+  const timer = useRef();
+  const flush = useCallback(() => {
+    if (!timer.current) return;
+    clearTimeout(timer.current);
+    timer.current = null;
+    return saveDraft(editorInvoice).catch(() =>
+      notify('Draft could not be stored. Save before leaving.', 'error'),
+    );
+  }, [editorInvoice, notify]);
+  useEffect(() => {
+    if (!editorDirty) return;
+    timer.current = setTimeout(flush, 300);
+    function warn(e) {
+      flush();
+      e.preventDefault();
+      e.returnValue = '';
+    }
+    window.addEventListener('beforeunload', warn);
+    document.addEventListener('visibilitychange', flush);
+    return () => {
+      clearTimeout(timer.current);
+      timer.current = null;
+      window.removeEventListener('beforeunload', warn);
+      document.removeEventListener('visibilitychange', flush);
+    };
+  }, [editorDirty, flush]);
+  function guard(action) {
+    return async (...args) => {
+      if (busy) return;
+      setBusy(true);
+      try {
+        await flush();
+        await action(...args);
+      } catch (err) {
+        notify(err.message, 'error');
+      } finally {
+        setBusy(false);
+      }
+    };
+  }
+  async function discard() {
+    if (!editorDirty) return true;
+    if (!confirm('Discard the unfinished invoice or edit?')) return false;
+    await clearDraft();
+    return true;
+  }
   const handleNavigate = (page) => {
+    flush();
     setActivePage(page);
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const handleStartNewInvoice = async () => {
     const nextNum = await generateNextInvoiceNumber();
+    if (!(await discard())) return;
     setEditorInvoice(createInitialInvoice(nextNum, settings));
     setEditorDirty(false);
     handleNavigate('create');
@@ -143,7 +208,8 @@ export default function App() {
     }
   };
 
-  const handleEditSavedInvoice = (inv) => {
+  const handleEditSavedInvoice = async (inv) => {
+    if (!(await discard())) return;
     setViewingInvoice(null);
     setEditorInvoice({
       ...inv,
@@ -174,7 +240,16 @@ export default function App() {
 
   const handleTogglePaymentStatus = async (inv) => {
     try {
-      const updated = await toggleInvoicePaymentStatus(inv.id);
+      if (editorDirty && editorInvoice.id === inv.id)
+        throw Error('Save or discard your unfinished edit first.');
+      if (
+        inv.amountReceived > 0 &&
+        !confirm(
+          'Replace the recorded payment and any cash change? Edit the invoice to enter a partial payment instead.',
+        )
+      )
+        return;
+      const updated = await toggleInvoicePaymentStatus(inv.id, inv);
       if (viewingInvoice?.id === inv.id) {
         setViewingInvoice(updated);
       }
@@ -193,10 +268,7 @@ export default function App() {
           },
         });
       }
-      notify(
-        `${updated.invoiceNumber} marked as ${updated.paymentStatus}.`,
-        'success'
-      );
+      notify(`${updated.invoiceNumber} marked as ${updated.paymentStatus}.`, 'success');
     } catch (err) {
       console.error(err);
       notify(err?.message || 'Could not update payment status.', 'error');
@@ -205,6 +277,12 @@ export default function App() {
 
   const handleDeleteInvoice = async (inv) => {
     try {
+      if (
+        editorDirty &&
+        editorInvoice.id === inv.id &&
+        !confirm('Also discard your unfinished edit?')
+      )
+        return;
       await deleteInvoiceById(inv.id);
       notify(`Deleted ${inv.invoiceNumber}.`, 'info');
       if (editorInvoice?.id === inv.id) {
@@ -232,13 +310,34 @@ export default function App() {
   };
 
   const handlePrintSavedInvoice = (inv) => {
+    if (!inv.id || !validateInvoice(inv).isValid) {
+      notify('Save a valid invoice before printing.', 'error');
+      return;
+    }
     setPrintOnlyInvoice(inv);
-    setTimeout(() => {
-      window.print();
-      setTimeout(() => setPrintOnlyInvoice(null), 500);
-    }, 100);
   };
-
+  useEffect(() => {
+    if (!printOnlyInvoice) return;
+    let active = true;
+    function done() {
+      setPrintOnlyInvoice(null);
+    }
+    window.addEventListener('afterprint', done);
+    Promise.all(
+      [...document.querySelectorAll('#invoice-print-area img')].map((img) => img.decode()),
+    )
+      .then(() => {
+        if (active) window.print();
+      })
+      .catch(() => {
+        notify('Cannot print this image.', 'error');
+        done();
+      });
+    return () => {
+      active = false;
+      window.removeEventListener('afterprint', done);
+    };
+  }, [printOnlyInvoice, notify]);
   const handleSettingsUpdated = (nextSettings) => {
     setSettings(nextSettings);
     // Keep unsaved new invoice synced with fresh business snapshot
@@ -249,7 +348,7 @@ export default function App() {
               ...prev,
               businessSnapshot: buildBusinessSnapshot(nextSettings),
             }
-          : prev
+          : prev,
       );
     }
   };
@@ -259,81 +358,90 @@ export default function App() {
     await bootstrapApp();
   };
 
+  if (bootError || invoices?.error)
+    return (
+      <main role="alert" className="p-6">
+        Storage unavailable. {bootError || invoices.error} Check browser storage and reload.
+      </main>
+    );
+  if (!editorInvoice || !invoices) return <p role="status">Opening local records…</p>;
   return (
     <>
-      <AppShell activePage={activePage} onNavigate={handleNavigate} settings={settings}>
-        {bootError && (
-          <div className="no-print m-4 rounded-lg border border-[#E7C4C0] bg-[#FDF2F2] px-4 py-3 text-sm text-[#7A271A]">
-            {bootError}
-          </div>
-        )}
+      <div inert={busy} aria-busy={busy}>
+        <AppShell activePage={activePage} onNavigate={handleNavigate} settings={settings}>
+          {activePage === 'home' && (
+            <HomePage
+              invoices={invoices || []}
+              settings={settings}
+              onCreateInvoice={guard(handleStartNewInvoice)}
+              onViewSaved={() => handleNavigate('saved')}
+              onViewInvoice={setViewingInvoice}
+              onTogglePaymentStatus={guard(handleTogglePaymentStatus)}
+              onDownloadPdf={guard(handleDownloadPdf)}
+            />
+          )}
 
-        {activePage === 'home' && (
-          <HomePage
-            invoices={invoices || []}
+          {activePage === 'create' && (
+            <CreateInvoicePage
+              flush={flush}
+              setBusy={setBusy}
+              onPrint={handlePrintSavedInvoice}
+              invoice={editorInvoice}
+              settings={settings}
+              isDirty={editorDirty}
+              onInvoiceChange={handleEditorChange}
+              onResetInvoice={handleResetEditor}
+              onSaved={handleInvoiceSaved}
+              onNotify={notify}
+            />
+          )}
+
+          {activePage === 'saved' && (
+            <SavedInvoicesPage
+              invoices={invoices || []}
+              loading={invoices === undefined}
+              onCreateNew={guard(handleStartNewInvoice)}
+              onViewInvoice={setViewingInvoice}
+              onEditInvoice={guard(handleEditSavedInvoice)}
+              onDuplicateInvoice={guard(handleDuplicateInvoice)}
+              onTogglePaymentStatus={guard(handleTogglePaymentStatus)}
+              onDownloadPdf={guard(handleDownloadPdf)}
+              onPrintInvoice={handlePrintSavedInvoice}
+              onDeleteInvoice={guard(handleDeleteInvoice)}
+            />
+          )}
+
+          {activePage === 'settings' && (
+            <SettingsPage
+              guard={guard}
+              settings={settings}
+              onSettingsUpdated={handleSettingsUpdated}
+              onDataReset={handleDataReset}
+              onNotify={notify}
+            />
+          )}
+        </AppShell>
+
+        {/* Saved Invoice Viewer Modal */}
+        <ViewInvoiceModal
+          onPrint={handlePrintSavedInvoice}
+          invoice={viewingInvoice}
+          settings={settings}
+          onClose={() => setViewingInvoice(null)}
+          onEdit={guard(handleEditSavedInvoice)}
+          onTogglePaymentStatus={guard(handleTogglePaymentStatus)}
+          onNotify={notify}
+        />
+      </div>
+      {printOnlyInvoice &&
+        createPortal(
+          <InvoiceDocument
+            id="invoice-print-area"
+            invoice={printOnlyInvoice}
             settings={settings}
-            onCreateInvoice={handleStartNewInvoice}
-            onViewSaved={() => handleNavigate('saved')}
-            onViewInvoice={setViewingInvoice}
-            onTogglePaymentStatus={handleTogglePaymentStatus}
-            onDownloadPdf={handleDownloadPdf}
-          />
+          />,
+          document.body,
         )}
-
-        {activePage === 'create' && (
-          <CreateInvoicePage
-            invoice={editorInvoice}
-            settings={settings}
-            isDirty={editorDirty}
-            onInvoiceChange={handleEditorChange}
-            onResetInvoice={handleResetEditor}
-            onSaved={handleInvoiceSaved}
-            onNotify={notify}
-          />
-        )}
-
-        {activePage === 'saved' && (
-          <SavedInvoicesPage
-            invoices={invoices || []}
-            loading={invoices === undefined}
-            onCreateNew={handleStartNewInvoice}
-            onViewInvoice={setViewingInvoice}
-            onEditInvoice={handleEditSavedInvoice}
-            onDuplicateInvoice={handleDuplicateInvoice}
-            onTogglePaymentStatus={handleTogglePaymentStatus}
-            onDownloadPdf={handleDownloadPdf}
-            onPrintInvoice={handlePrintSavedInvoice}
-            onDeleteInvoice={handleDeleteInvoice}
-          />
-        )}
-
-        {activePage === 'settings' && (
-          <SettingsPage
-            settings={settings}
-            onSettingsUpdated={handleSettingsUpdated}
-            onDataReset={handleDataReset}
-            onNotify={notify}
-          />
-        )}
-      </AppShell>
-
-      {/* Saved Invoice Viewer Modal */}
-      <ViewInvoiceModal
-        invoice={viewingInvoice}
-        settings={settings}
-        onClose={() => setViewingInvoice(null)}
-        onEdit={handleEditSavedInvoice}
-        onTogglePaymentStatus={handleTogglePaymentStatus}
-        onNotify={notify}
-      />
-
-      {/* Off-screen print target when printing directly from Saved Invoices */}
-      {printOnlyInvoice && !viewingInvoice && activePage !== 'create' && (
-        <div className="fixed -left-[9999px] top-0 print:static print:left-0">
-          <InvoiceDocument invoice={printOnlyInvoice} settings={settings} />
-        </div>
-      )}
-
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
       <OfflineIndicator />
     </>

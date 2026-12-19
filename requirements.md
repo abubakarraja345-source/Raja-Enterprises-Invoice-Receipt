@@ -21,7 +21,9 @@
 9. **Three A4 templates**: Classic Corporate, Modern Minimal, Elegant Business — switchable without losing entered data
 10. **Saved invoices**: Search, status filter, date range filter, newest/oldest sort, view, edit (in-place), duplicate (new unique number), download PDF, print, delete with confirmation
 11. **Settings & backups**: Editable business profile, local banking details, preferences, logo & signature upload, validated JSON backup export/import, CSV export, clear all local data with confirmation
-12. **Persistence & drafts**: IndexedDB (`RajaEnterprisesDB`) via Dexie.js with `invoices`, `settings`, and `drafts` stores, plus auto-saving/restoring unfinished new invoices
+12. **Persistence & drafts**: IndexedDB (`RajaEnterprisesDB`) via Dexie.js with `invoices`, `settings`, `drafts` and `counters` stores, plus auto-saving/restoring unfinished new invoices and edits
 13. **PDF & Print**: Client-side selectable A4 PDF generation (`jsPDF` + `jspdf-autotable`) with multi-page tables, repeated headers, native Web Share fallback, and invoice-only `@media print` styling
 14. **Offline PWA**: Web App Manifest, 192/512/maskable/Apple touch PNG icons, Workbox service worker precaching, in-app install button, offline indicator
 15. **Responsive design**: Desktop sidebar & split-screen editor/preview; mobile compact navigation & editor/preview toggle
+
+Acceptance also requires validated saved output, atomic number and revision checks, confirmed destructive actions, no expiry and no external business-data requests. See docs/TEST_REPORT.md for verification boundaries.

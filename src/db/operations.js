@@ -1,3 +1,10 @@
+import { normalize, remember } from './database.js';
+import { getTodayISO } from '../utils/formatters.js';
+import { validateInvoice, validateSettings } from '../utils/validation.js';
+const transaction = (fn) => db.transaction('rw', db.tables, fn);
+function check(result) {
+  if (!result.isValid) throw Error(Object.values(result.errors).find((x) => typeof x === 'string'));
+}
 import db from './database.js';
 import {
   DEFAULT_SETTINGS,
@@ -49,6 +56,7 @@ export async function getSettings() {
 }
 
 export async function saveSettings(nextSettings) {
+  check(validateSettings(nextSettings));
   try {
     const record = mergeWithDefaultSettings({
       ...nextSettings,
@@ -75,53 +83,49 @@ export async function generateNextInvoiceNumber(prefixOverride) {
       ? prefixOverride
       : settings.invoicePreferences.invoicePrefix || 'RE-';
 
-  const existing = await db.invoices.toArray();
-  const existingSet = new Set(existing.map((i) => String(i.invoiceNumber || '').toLowerCase()));
-
-  let maxNum = 0;
-  const escapedPrefix = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const matcher = new RegExp(`^${escapedPrefix}(\\d+)$`, 'i');
-
-  for (const inv of existing) {
-    const str = String(inv.invoiceNumber || '').trim();
-    const match = str.match(matcher);
-    if (match) {
-      const parsed = parseInt(match[1], 10);
-      if (Number.isFinite(parsed) && parsed > maxNum) {
-        maxNum = parsed;
-      }
-    }
-  }
-
-  let next = maxNum + 1;
-  let candidate = `${prefix}${String(next).padStart(6, '0')}`;
-  while (existingSet.has(candidate.toLowerCase())) {
-    next += 1;
-    candidate = `${prefix}${String(next).padStart(6, '0')}`;
-  }
-  return candidate;
+  const n = ((await db.counters.get(normalize(prefix)))?.value || 0) + 1;
+  if (!Number.isSafeInteger(n)) throw Error('Choose a new invoice prefix.');
+  return prefix.trim() + String(n).padStart(6, '0');
 }
-
-export async function saveInvoiceRecord(rawInvoice, settingsOverride = null) {
+export function saveInvoiceRecord(rawInvoice, settingsOverride = null, clear = false) {
+  return transaction(async () => {
+    const saved = await persist(rawInvoice, settingsOverride);
+    if (clear) await clearDraft();
+    return saved;
+  });
+}
+async function persist(rawInvoice, override) {
   try {
-    const settings = settingsOverride || (await getSettings());
+    check(validateInvoice(rawInvoice));
+    const settings = (await db.settings.get('default')) || override || DEFAULT_SETTINGS;
+    check(validateSettings(settings));
     const totals = calculateInvoiceTotals(rawInvoice);
     const now = new Date().toISOString();
     const invoiceNumber = String(rawInvoice.invoiceNumber || '').trim();
 
     // Prevent duplicate invoice numbers
     const duplicate = await db.invoices
-      .where('invoiceNumber')
-      .equalsIgnoreCase(invoiceNumber)
+      .where('normalized')
+      .equals(normalize(invoiceNumber))
       .first();
 
     if (duplicate && duplicate.id !== rawInvoice.id) {
-      throw new Error(`Invoice number "${invoiceNumber}" already exists. Please use a unique number.`);
+      throw new Error(
+        `Invoice number "${invoiceNumber}" already exists. Please use a unique number.`,
+      );
     }
 
     const isEditing = rawInvoice.id !== null && rawInvoice.id !== undefined;
     const existingRecord = isEditing ? await db.invoices.get(rawInvoice.id) : null;
 
+    if (
+      isEditing &&
+      (!existingRecord ||
+        rawInvoice.updatedAt !== existingRecord.updatedAt ||
+        rawInvoice.revision !== existingRecord.revision)
+    )
+      throw Error('Record changed or deleted. Reopen the latest saved invoice before editing.');
+    await remember(invoiceNumber);
     // Keep original business snapshot on edit unless none exists
     const businessSnapshot =
       isEditing && existingRecord?.businessSnapshot
@@ -130,6 +134,8 @@ export async function saveInvoiceRecord(rawInvoice, settingsOverride = null) {
 
     const record = {
       invoiceNumber,
+      normalized: normalize(invoiceNumber),
+      revision: (existingRecord?.revision || 0) + 1,
       documentType: rawInvoice.documentType || 'Invoice',
       customer: {
         name: String(rawInvoice.customer?.name || '').trim(),
@@ -152,7 +158,7 @@ export async function saveInvoiceRecord(rawInvoice, settingsOverride = null) {
       },
       vat: {
         enabled: totals.vatEnabled,
-        rate: totals.vatRate,
+        rate: Number(rawInvoice.vat.rate),
         amount: totals.vatAmount,
       },
       total: totals.total,
@@ -182,7 +188,9 @@ export async function saveInvoiceRecord(rawInvoice, settingsOverride = null) {
     return { ...record, id: newId };
   } catch (err) {
     if (err?.name === 'ConstraintError') {
-      throw new Error('This invoice number is already saved. Please enter a unique invoice number.');
+      throw new Error(
+        'This invoice number is already saved. Please enter a unique invoice number.',
+      );
     }
     throw err;
   }
@@ -199,7 +207,10 @@ export async function getAllInvoices() {
 
 export async function deleteInvoiceById(id) {
   try {
-    await db.invoices.delete(id);
+    await transaction(async () => {
+      await db.invoices.delete(id);
+      if ((await getDraft())?.invoiceData.id === id) await clearDraft();
+    });
   } catch (err) {
     console.error('Failed to delete invoice:', err);
     throw new Error('Could not delete this invoice from local storage.');
@@ -207,93 +218,58 @@ export async function deleteInvoiceById(id) {
 }
 
 export async function duplicateInvoiceById(id) {
-  const original = await db.invoices.get(id);
-  if (!original) {
-    throw new Error('Original invoice could not be found.');
-  }
-  const newNumber = await generateNextInvoiceNumber();
-  const settings = await getSettings();
-  const now = new Date().toISOString();
-  const today = now.slice(0, 10);
+  return transaction(async () => {
+    const original = await db.invoices.get(id);
+    if (!original) {
+      throw new Error('Original invoice could not be found.');
+    }
+    const newNumber = await generateNextInvoiceNumber();
+    const settings = await getSettings();
+    const now = new Date().toISOString();
+    const today = getTodayISO();
 
-  const copy = {
-    ...original,
-    id: undefined,
-    invoiceNumber: newNumber,
-    issueDate: today,
-    dueDate: '',
-    amountReceived: 0,
-    balanceDue: original.total,
-    change: 0,
-    paymentStatus: original.total <= 0 ? 'Paid' : 'Unpaid',
-    businessSnapshot: buildBusinessSnapshot(settings),
-    createdAt: now,
-    updatedAt: now,
-  };
-  delete copy.id;
+    const copy = {
+      ...original,
+      documentType:
+        original.documentType === 'Receipt' && original.total > 0
+          ? 'Invoice'
+          : original.documentType,
+      id: undefined,
+      invoiceNumber: newNumber,
+      issueDate: today,
+      dueDate: '',
+      amountReceived: 0,
+      balanceDue: original.total,
+      change: 0,
+      paymentStatus: original.total <= 0 ? 'Paid' : 'Unpaid',
+      businessSnapshot: buildBusinessSnapshot(settings),
+      createdAt: now,
+      updatedAt: now,
+    };
+    copy.id = null;
 
-  const newId = await db.invoices.add(copy);
-  return { ...copy, id: newId };
+    return persist(copy);
+  });
 }
-
-export async function toggleInvoicePaymentStatus(id) {
-  const existing = await db.invoices.get(id);
-  if (!existing) {
-    throw new Error('Invoice record could not be found.');
-  }
-
-  const totalPence = toPence(existing.total || 0);
-  const markAsUnpaid = existing.paymentStatus === 'Paid';
-  const nextAmountReceivedPence = markAsUnpaid ? 0 : totalPence;
-  const nextBalanceDuePence = Math.max(0, totalPence - nextAmountReceivedPence);
-  const nextStatus = markAsUnpaid
-    ? totalPence <= 0
-      ? 'Paid'
-      : 'Unpaid'
-    : 'Paid';
-
-  const updated = {
-    ...existing,
-    amountReceived: fromPence(nextAmountReceivedPence),
-    balanceDue: fromPence(nextBalanceDuePence),
-    change: 0,
-    paymentStatus: nextStatus,
-    updatedAt: new Date().toISOString(),
-  };
-
-  await db.invoices.put(updated);
-  return updated;
+export function toggleInvoicePaymentStatus(id, expected) {
+  return transaction(async () => {
+    const inv = await db.invoices.get(id);
+    if (!inv || (expected && expected.revision !== inv.revision))
+      throw Error('Invoice changed or deleted. Reopen it first.');
+    if (inv.documentType === 'Receipt' && inv.total > 0)
+      throw Error('Edit this receipt and change it to Invoice before marking unpaid.');
+    return persist({ ...inv, amountReceived: inv.paymentStatus === 'Paid' ? 0 : inv.total });
+  });
 }
-
-export async function saveDraft(invoiceData) {
-  try {
-    await db.drafts.put({
-      id: 'current',
-      invoiceData,
-      updatedAt: new Date().toISOString(),
-    });
-  } catch (err) {
-    console.error('Draft auto-save failed:', err);
-  }
+export function saveDraft(invoiceData) {
+  return db.drafts.put({ id: 'current', invoiceData, updatedAt: new Date().toISOString() });
 }
-
-export async function getDraft() {
-  try {
-    return await db.drafts.get('current');
-  } catch (err) {
-    console.error('Failed to load draft:', err);
-    return null;
-  }
+export function getDraft() {
+  return db.drafts.get('current');
 }
-
-export async function clearDraft() {
-  try {
-    await db.drafts.delete('current');
-  } catch (err) {
-    console.error('Failed to clear draft:', err);
-  }
+export function clearDraft() {
+  return db.drafts.delete('current');
 }
-
 export function computeDashboardStats(invoices = []) {
   let totalInvoicedPence = 0;
   let totalReceivedPence = 0;
@@ -318,9 +294,10 @@ export function computeDashboardStats(invoices = []) {
 
 export async function clearAllLocalData() {
   try {
-    await db.transaction('rw', db.invoices, db.settings, db.drafts, async () => {
+    await db.transaction('rw', db.invoices, db.settings, db.drafts, db.counters, async () => {
       await db.invoices.clear();
       await db.settings.clear();
+      await db.counters.clear();
       await db.drafts.clear();
     });
   } catch (err) {

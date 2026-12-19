@@ -1,20 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  Save,
-  Download,
-  Upload,
-  FileSpreadsheet,
-  Trash2,
-  AlertTriangle,
-} from 'lucide-react';
-import {
-  INVOICE_TEMPLATES,
-  DEFAULT_MONOLITH_SVG_DATA_URI,
-} from '../constants/defaults.js';
+import { Save, Download, Upload, FileSpreadsheet, Trash2, AlertTriangle } from 'lucide-react';
+import { INVOICE_TEMPLATES, DEFAULT_MONOLITH_SVG_DATA_URI } from '../constants/defaults.js';
 import { validateSettings } from '../utils/validation.js';
 import {
   exportJSONBackup,
   importJSONBackup,
+  inspectBackup,
   exportInvoicesCSV,
 } from '../utils/backup.js';
 import { clearAllLocalData, saveSettings } from '../db/operations.js';
@@ -23,6 +14,7 @@ import ConfirmDialog from '../components/common/ConfirmDialog.jsx';
 
 export default function SettingsPage({
   settings,
+  guard,
   onSettingsUpdated,
   onDataReset,
   onNotify,
@@ -64,7 +56,7 @@ export default function SettingsPage({
     const validation = validateSettings(form);
     setErrors(validation.errors);
     if (!validation.isValid) {
-      onNotify?.('Please correct the highlighted settings fields.', 'error');
+      onNotify?.('Please check settings, image format and highlighted fields.', 'error');
       return;
     }
 
@@ -83,14 +75,21 @@ export default function SettingsPage({
 
   const handleExportJSON = async () => {
     try {
-      const { count, filename } = await exportJSONBackup();
+      const { count, filename, restorable } = await exportJSONBackup();
+      if (!restorable) {
+        onNotify(
+          'Archive downloaded, but it exceeds 50 MB or contains incompatible records. Keep your original data. This archive cannot be restored here.',
+          'error',
+        );
+        return;
+      }
       onNotify?.(
         `Exported backup (${count} ${count === 1 ? 'invoice' : 'invoices'}) to ${filename}.`,
-        'success'
+        'success',
       );
     } catch (err) {
       console.error(err);
-      onNotify?.('Failed to export JSON backup.', 'error');
+      onNotify?.(err.message || 'Failed to export JSON backup.', 'error');
     }
   };
 
@@ -99,7 +98,7 @@ export default function SettingsPage({
       const { count, filename } = await exportInvoicesCSV();
       onNotify?.(
         `Exported ${count} ${count === 1 ? 'record' : 'records'} to ${filename}.`,
-        'success'
+        'success',
       );
     } catch (err) {
       console.error(err);
@@ -107,15 +106,20 @@ export default function SettingsPage({
     }
   };
 
-  const handleSelectBackupFile = (e) => {
+  const handleSelectBackupFile = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    setPendingBackupFile(file);
+    try {
+      const data = await inspectBackup(file);
+      setPendingBackupFile({ file, count: data.invoices.length });
+    } catch (err) {
+      onNotify(err.message, 'error');
+    }
   };
 
   const handleConfirmImport = async () => {
-    const file = pendingBackupFile;
+    const file = pendingBackupFile?.file;
     setPendingBackupFile(null);
     if (!file) return;
 
@@ -125,7 +129,7 @@ export default function SettingsPage({
         `Restored ${result.invoiceCount} ${
           result.invoiceCount === 1 ? 'invoice' : 'invoices'
         } from backup.`,
-        'success'
+        'success',
       );
       await onDataReset?.();
     } catch (err) {
@@ -156,8 +160,7 @@ export default function SettingsPage({
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[#183C30]">Settings</h1>
           <p className="mt-1 text-sm text-[#666E6A]">
-            Manage your business profile, banking details, invoice defaults, and local
-            backups.
+            Manage your business profile, banking details, invoice defaults, and local backups.
           </p>
         </div>
 
@@ -172,14 +175,18 @@ export default function SettingsPage({
         </button>
       </div>
 
+      <div id="settings-errors" role="alert">
+        {Object.values(errors).join(' ')}
+      </div>
       {/* Local storage notice */}
       <div className="rounded-xl border border-[#E5D3B3] bg-[#FFFBF2] px-4 py-3.5 flex items-start gap-3 text-sm text-[#6B4A14]">
         <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#9A6512]" />
         <p className="leading-relaxed">
           Your business details, banking information, and saved invoices are stored{' '}
-          <strong>locally in this browser only</strong>. They do not automatically sync
-          across devices or browser profiles, and clearing browser data may erase them.
-          Export a JSON backup regularly.
+          <strong>locally in this browser only</strong>. They do not automatically sync across
+          website addresses, devices or browser profiles, and clearing browser data may erase them.
+          Backups exclude drafts and contain sensitive plaintext. Store privately. Confirm the bank
+          name and enter all account details before printing them. Export a JSON backup regularly.
         </p>
       </div>
 
@@ -195,7 +202,7 @@ export default function SettingsPage({
 
           <ImageUploadField
             label="Company Logo"
-            helperText="PNG, JPG, WebP, or SVG under 2 MB. Defaults to the RE monogram."
+            helperText="PNG, JPG, WebP under 2 MB. Defaults to the RE monogram."
             value={form?.logo}
             fallbackSrc={DEFAULT_MONOLITH_SVG_DATA_URI}
             onChange={(val) => setForm((prev) => ({ ...prev, logo: val }))}
@@ -209,6 +216,8 @@ export default function SettingsPage({
               </label>
               <input
                 id="biz-name"
+                aria-invalid={Boolean(errors.businessName)}
+                aria-describedby="settings-errors"
                 type="text"
                 className="re-input"
                 value={company.businessName || ''}
@@ -304,21 +313,20 @@ export default function SettingsPage({
               </label>
               <input
                 id="biz-email"
+                aria-invalid={Boolean(errors.email)}
+                aria-describedby="settings-errors"
                 type="email"
                 className="re-input"
                 value={company.email || ''}
                 onChange={(e) => updateCompany('email', e.target.value)}
                 placeholder="info@rajaenterprises.co.uk"
               />
-              {errors.email && (
-                <p className="mt-1 text-xs text-[#B42318]">{errors.email}</p>
-              )}
+              {errors.email && <p className="mt-1 text-xs text-[#B42318]">{errors.email}</p>}
             </div>
 
             <div>
               <label htmlFor="biz-reg" className="re-label">
-                Company Reg. No.{' '}
-                <span className="text-[#78807C] font-normal">(optional)</span>
+                Company Reg. No. <span className="text-[#78807C] font-normal">(optional)</span>
               </label>
               <input
                 id="biz-reg"
@@ -331,8 +339,7 @@ export default function SettingsPage({
 
             <div>
               <label htmlFor="biz-vat" className="re-label">
-                VAT Reg. No.{' '}
-                <span className="text-[#78807C] font-normal">(optional)</span>
+                VAT Reg. No. <span className="text-[#78807C] font-normal">(optional)</span>
               </label>
               <input
                 id="biz-vat"
@@ -390,15 +397,15 @@ export default function SettingsPage({
               </label>
               <input
                 id="bank-sort"
+                aria-invalid={Boolean(errors.sortCode)}
+                aria-describedby="settings-errors"
                 type="text"
                 className="re-input font-mono"
                 value={bank.sortCode || ''}
                 onChange={(e) => updateBank('sortCode', e.target.value)}
                 placeholder="00-00-00"
               />
-              {errors.sortCode && (
-                <p className="mt-1 text-xs text-[#B42318]">{errors.sortCode}</p>
-              )}
+              {errors.sortCode && <p className="mt-1 text-xs text-[#B42318]">{errors.sortCode}</p>}
             </div>
 
             <div>
@@ -407,6 +414,8 @@ export default function SettingsPage({
               </label>
               <input
                 id="bank-account"
+                aria-invalid={Boolean(errors.accountNumber)}
+                aria-describedby="settings-errors"
                 type="text"
                 className="re-input font-mono"
                 value={bank.accountNumber || ''}
@@ -435,9 +444,7 @@ export default function SettingsPage({
 
         {/* 3. Invoice Preferences */}
         <section className="bg-white border border-[#E2E6E3] rounded-xl p-5 sm:p-6 space-y-5">
-          <h2 className="text-base font-semibold text-[#183C30]">
-            Invoice Preferences
-          </h2>
+          <h2 className="text-base font-semibold text-[#183C30]">Invoice Preferences</h2>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
@@ -459,6 +466,8 @@ export default function SettingsPage({
               </label>
               <input
                 id="pref-prefix"
+                aria-invalid={Boolean(errors.invoicePrefix)}
+                aria-describedby="settings-errors"
                 type="text"
                 className="re-input font-mono"
                 value={prefs.invoicePrefix || ''}
@@ -606,10 +615,10 @@ export default function SettingsPage({
       <ConfirmDialog
         open={Boolean(pendingBackupFile)}
         title="Restore backup file?"
-        message={`Importing "${pendingBackupFile?.name}" will validate the file and replace your currently saved invoices and settings in this browser. Consider exporting a current backup first.`}
+        message={`"${pendingBackupFile?.file.name}" contains ${pendingBackupFile?.count} records and will discard drafts and replace your currently saved invoices and settings in this browser. Consider exporting a current backup first.`}
         confirmLabel="Restore Backup"
         cancelLabel="Cancel"
-        onConfirm={handleConfirmImport}
+        onConfirm={guard(handleConfirmImport)}
         onCancel={() => setPendingBackupFile(null)}
       />
 
@@ -620,7 +629,7 @@ export default function SettingsPage({
         confirmLabel="Yes, Clear Everything"
         cancelLabel="Cancel"
         destructive
-        onConfirm={handleConfirmClearAll}
+        onConfirm={guard(handleConfirmClearAll)}
         onCancel={() => setConfirmClearOpen(false)}
       />
     </div>

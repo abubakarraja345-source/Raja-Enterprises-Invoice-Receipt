@@ -5,6 +5,7 @@ import { downloadInvoicePdf, shareOrDownloadInvoicePdf } from '../../utils/pdfGe
 
 export default function ViewInvoiceModal({
   invoice,
+  onPrint,
   settings,
   onClose,
   onEdit,
@@ -20,19 +21,34 @@ export default function ViewInvoiceModal({
 
   useEffect(() => {
     if (!invoice) return;
+    const prior = document.activeElement;
+    const dlg = document.querySelector('[role="dialog"]');
+    const controls = () =>
+      [...dlg.querySelectorAll('button:enabled,input,select')].filter(
+        (el) => el.getClientRects().length,
+      );
+    if (!dlg.contains(prior)) controls()[0]?.focus();
     const handleKey = (e) => {
+      if (e.key === 'Tab') {
+        const list = controls();
+        const next = list.indexOf(document.activeElement) + (e.shiftKey ? -1 : 1);
+        e.preventDefault();
+        list[(next + list.length) % list.length]?.focus();
+      }
       if (e.key === 'Escape') onClose?.();
     };
     window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [invoice, onClose]);
+    return () => {
+      window.removeEventListener('keydown', handleKey);
+      prior?.focus();
+    };
+  }, [invoice?.id]);
 
   if (!invoice) return null;
 
   const displayInvoice = { ...invoice, template: templateOverride };
   const isPaid = invoice.paymentStatus === 'Paid';
-  const canShare =
-    typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+  const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
   const handleDownload = async () => {
     setBusyPdf(true);
@@ -65,7 +81,7 @@ export default function ViewInvoiceModal({
   };
 
   const handlePrint = () => {
-    window.print();
+    onPrint(displayInvoice);
   };
 
   return (
