@@ -47,7 +47,11 @@ export default function CreateInvoicePage({
     return true;
   }
   const handleFieldChange = (next) => {
-    onInvoiceChange(next);
+    onInvoiceChange(
+      next.payInFull
+        ? { ...next, amountReceived: calculateInvoiceTotals(next).total.toFixed(2) }
+        : next,
+    );
     if (Object.keys(errors).length > 0) {
       setErrors({});
     }

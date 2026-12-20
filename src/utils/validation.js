@@ -42,10 +42,12 @@ export function validateInvoice(invoice, { existingNumbers = [], editingInvoiceI
   if (!invoice || !Array.isArray(invoice.items) || !invoice.discount || !invoice.vat)
     return { isValid: false, errors: { items: 'Missing invoice fields.' } };
   if (
+    ('payInFull' in invoice && typeof invoice.payInFull !== 'boolean') ||
     !string(invoice.invoiceNumber) ||
     !shape(invoice, model, [
       'normalized',
       'revision',
+      'payInFull',
       'createdAt',
       'updatedAt',
       'subtotal',
@@ -257,6 +259,7 @@ export function validateBackupData(p) {
       seen.add(key);
       const b = i.businessSnapshot;
       if (
+        'payInFull' in i ||
         !shape(b, buildBusinessSnapshot()) ||
         !validateSettings({
           ...DEFAULT_SETTINGS,

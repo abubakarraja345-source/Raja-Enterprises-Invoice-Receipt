@@ -77,15 +77,26 @@ export default function InvoiceEditor({
   };
 
   const handleMarkPaid = () => {
-    if (totals.amountReceived > 0 && !confirm('Replace the existing payment and any change?'))
+    if (
+      totals.amountReceived > 0 &&
+      totals.amountReceived !== totals.total &&
+      !confirm('Replace the existing payment and any change?')
+    )
       return;
-    updateField('amountReceived', totals.total.toFixed(2));
+    onChange({ ...invoice, payInFull: true, amountReceived: totals.total.toFixed(2) });
   };
-
   const handleMarkUnpaid = () => {
-    if (totals.amountReceived > 0 && !confirm('Replace the existing payment and any change?'))
+    const receipt = invoice.documentType === 'Receipt';
+    if (receipt && !confirm('Change this receipt to an unpaid invoice and clear the payment?'))
       return;
-    updateField('amountReceived', '0.00');
+    if (
+      !receipt &&
+      totals.amountReceived > 0 &&
+      (invoice.id || !invoice.payInFull) &&
+      !confirm('Clear the payment and any cash change?')
+    )
+      return;
+    onChange({ ...invoice, documentType: 'Invoice', payInFull: false, amountReceived: '0.00' });
   };
 
   return (
@@ -532,6 +543,7 @@ export default function InvoiceEditor({
             >
               <button
                 type="button"
+                aria-pressed={totals.paymentStatus === 'Unpaid'}
                 onClick={handleMarkUnpaid}
                 className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   totals.paymentStatus === 'Unpaid'
@@ -543,6 +555,7 @@ export default function InvoiceEditor({
               </button>
               <button
                 type="button"
+                aria-pressed={totals.paymentStatus === 'Paid'}
                 onClick={handleMarkPaid}
                 className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   totals.paymentStatus === 'Paid'
@@ -610,9 +623,19 @@ export default function InvoiceEditor({
               inputMode="decimal"
               className="re-input tabular-nums"
               value={invoice.amountReceived ?? 0}
-              onChange={(e) => updateField('amountReceived', e.target.value)}
+              onChange={(e) =>
+                onChange({ ...invoice, payInFull: false, amountReceived: e.target.value })
+              }
               placeholder="0.00"
             />
+            {invoice.payInFull && (
+              <p className="text-xs text-[#5C6360]">
+                Amount received follows the bill total. Enter a different amount to stop.
+              </p>
+            )}
+            {totals.totalPence === 0 && invoice.items.every((i) => i.unitPrice !== '') && (
+              <p className="text-xs text-[#5C6360]">A £0 bill is settled automatically.</p>
+            )}
             {errors?.amountReceived && (
               <p className="mt-1 text-xs text-[#B42318]">{errors.amountReceived}</p>
             )}

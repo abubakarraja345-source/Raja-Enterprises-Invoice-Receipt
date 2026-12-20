@@ -66,6 +66,7 @@ export function calculateInvoiceTotals({
   items = [],
   discount = { type: 'fixed', value: 0 },
   vat = { enabled: false, rate: 20 },
+  payInFull = false,
   amountReceived = 0,
   paymentMethod = 'Bank Transfer',
 }) {
@@ -114,7 +115,11 @@ export function calculateInvoiceTotals({
   const amountReceivedPence = toPence(amountReceived);
   const balanceDuePence = Math.max(0, totalPence - amountReceivedPence);
   const changePence = paymentMethod === 'Cash' ? Math.max(0, amountReceivedPence - totalPence) : 0;
-  const paymentStatus = derivePaymentStatus(totalPence, amountReceivedPence);
+  // An unpriced draft is different from a completed zero-value bill.
+  const paymentStatus =
+    !payInFull && !totalPence && !amountReceivedPence && items.some((i) => i?.unitPrice === '')
+      ? 'Unpaid'
+      : derivePaymentStatus(totalPence, amountReceivedPence);
 
   return {
     items: calculatedItems,

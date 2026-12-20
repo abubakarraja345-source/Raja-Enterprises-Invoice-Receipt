@@ -279,3 +279,32 @@ test('mobile preview, modal print, cancellation and destructive guards', async (
   await button(p, 'Yes, Clear Everything').click();
   await expect(p.getByText(/All local invoices, drafts/)).toBeVisible();
 });
+
+test('choose status before pricing, change it before save and reopen a receipt as unpaid', async ({
+  page: p,
+}) => {
+  await open(p);
+  const group = p.getByRole('group', { name: 'Quick payment status toggle' });
+  const unpaid = button(group, 'Unpaid'),
+    paid = button(group, 'Paid');
+  await expect(unpaid).toHaveAttribute('aria-pressed', 'true');
+  await paid.click();
+  await fill(p);
+  await expect(p.locator('#amount-received')).toHaveValue('31.25');
+  await unpaid.click();
+  await expect(unpaid).toHaveAttribute('aria-pressed', 'true');
+  await button(p, 'Save Invoice').click();
+  await expect(button(p, 'Update Invoice')).toBeVisible();
+  await expect(unpaid).toHaveAttribute('aria-pressed', 'true');
+  await button(p, 'Receipt').click();
+  await paid.click();
+  await button(p, 'Update Invoice').click();
+  await expect(p.getByText(/Updated RE-000001 successfully/)).toBeVisible();
+  await button(p, 'Saved Invoices').click();
+  p.once('dialog', (d) => d.accept());
+  await button(p, 'Mark Unpaid').click();
+  await expect(button(p, 'Mark Paid')).toBeVisible();
+  await button(p, 'Edit RE-000001').click();
+  await expect(unpaid).toHaveAttribute('aria-pressed', 'true');
+  await expect(p.getByRole('heading', { name: /Edit Invoice RE-000001/ })).toBeVisible();
+});

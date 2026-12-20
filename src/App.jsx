@@ -240,12 +240,16 @@ export default function App() {
 
   const handleTogglePaymentStatus = async (inv) => {
     try {
+      if (inv.total === 0 && !inv.amountReceived)
+        throw Error('A £0 bill is settled automatically.');
       if (editorDirty && editorInvoice.id === inv.id)
         throw Error('Save or discard your unfinished edit first.');
       if (
-        inv.amountReceived > 0 &&
+        (inv.amountReceived > 0 || inv.documentType === 'Receipt') &&
         !confirm(
-          'Replace the recorded payment and any cash change? Edit the invoice to enter a partial payment instead.',
+          inv.documentType === 'Receipt'
+            ? 'Change this receipt to an unpaid invoice and clear the payment?'
+            : 'Replace the recorded payment and any cash change? Edit the invoice to enter a partial payment instead.',
         )
       )
         return;

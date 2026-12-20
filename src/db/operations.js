@@ -256,9 +256,11 @@ export function toggleInvoicePaymentStatus(id, expected) {
     const inv = await db.invoices.get(id);
     if (!inv || (expected && expected.revision !== inv.revision))
       throw Error('Invoice changed or deleted. Reopen it first.');
-    if (inv.documentType === 'Receipt' && inv.total > 0)
-      throw Error('Edit this receipt and change it to Invoice before marking unpaid.');
-    return persist({ ...inv, amountReceived: inv.paymentStatus === 'Paid' ? 0 : inv.total });
+    return persist({
+      ...inv,
+      documentType: inv.documentType === 'Receipt' && inv.total > 0 ? 'Invoice' : inv.documentType,
+      amountReceived: inv.paymentStatus === 'Paid' ? 0 : inv.total,
+    });
   });
 }
 export function saveDraft(invoiceData) {
