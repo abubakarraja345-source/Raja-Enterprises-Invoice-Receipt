@@ -1,6 +1,5 @@
+import { CompanyHeading, InvoiceFigures } from './InvoiceFigures.jsx';
 import {
-  formatGBP,
-  formatQuantity,
   formatDateDisplayUK,
   formatAddressLines,
   hasBankDetails,
@@ -25,7 +24,7 @@ export default function ElegantBusinessTemplate({ invoice, totals, snapshot }) {
     .filter(Boolean);
 
   return (
-    <div className="a4-paper bg-white text-[#222222] font-sans p-[9mm] flex">
+    <div className="a4-paper elegant-paper bg-white text-[#222222] font-sans p-[9mm] flex">
       <div className="flex-1 flex flex-col justify-between border border-[#183C30]/35 rounded-sm overflow-hidden">
         <div>
           {/* Soft green header band */}
@@ -37,14 +36,7 @@ export default function ElegantBusinessTemplate({ invoice, totals, snapshot }) {
                 className="w-14 h-14 object-contain rounded shrink-0"
               />
               <div>
-                <h1 className="text-[20px] font-bold tracking-tight text-[#183C30]">
-                  {company.businessName || 'Raja Enterprises'}
-                </h1>
-                {company.proprietorName && (
-                  <p className="text-[11px] text-[#3F4D47] mt-0.5">
-                    {company.proprietorName}
-                  </p>
-                )}
+                <CompanyHeading company={company} />
               </div>
             </div>
 
@@ -124,117 +116,8 @@ export default function ElegantBusinessTemplate({ invoice, totals, snapshot }) {
 
             {/* Line Items */}
             <div className="mt-6">
-              <table className="w-full border-collapse text-[11px]">
-                <thead>
-                  <tr className="border-y-2 border-[#183C30] text-[#183C30]">
-                    <th className="py-2.5 px-2.5 text-left font-semibold w-[52%]">
-                      Description
-                    </th>
-                    <th className="py-2.5 px-2.5 text-right font-semibold w-[13%]">
-                      Qty
-                    </th>
-                    <th className="py-2.5 px-2.5 text-right font-semibold w-[17%]">
-                      Unit Price
-                    </th>
-                    <th className="py-2.5 px-2.5 text-right font-semibold w-[18%]">
-                      Line Total
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {totals.items.length === 0 ? (
-                    <tr className="border-b border-[#E5E9E6]">
-                      <td colSpan={4} className="py-6 text-center text-[#777E7A]">
-                        No items added yet.
-                      </td>
-                    </tr>
-                  ) : (
-                    totals.items.map((item, idx) => (
-                      <tr key={item.id || idx} className="border-b border-[#E5E9E6]">
-                        <td className="py-2.5 px-2.5 text-[#222222] whitespace-pre-wrap break-words align-top">
-                          {item.description || '—'}
-                        </td>
-                        <td className="py-2.5 px-2.5 text-right tabular-nums text-[#454D49] align-top">
-                          {formatQuantity(item.quantity)}
-                        </td>
-                        <td className="py-2.5 px-2.5 text-right tabular-nums text-[#454D49] align-top">
-                          {formatGBP(item.unitPrice)}
-                        </td>
-                        <td className="py-2.5 px-2.5 text-right tabular-nums font-medium text-[#222222] align-top">
-                          {formatGBP(item.lineTotal)}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+              <InvoiceFigures totals={totals} invoice={invoice} />
             </div>
-
-            {/* Totals Panel */}
-            <div className="flex justify-end mt-6">
-              <div className="w-[50%] bg-[#F8FAF9] border border-[#DCE3DF] rounded p-4 space-y-2 text-[11px]">
-                <div className="flex justify-between text-[#4A524E]">
-                  <span>Subtotal</span>
-                  <span className="tabular-nums font-medium text-[#222222]">
-                    {formatGBP(totals.subtotal)}
-                  </span>
-                </div>
-
-                {totals.discountPence > 0 && (
-                  <div className="flex justify-between text-[#4A524E]">
-                    <span>
-                      Discount
-                      {totals.discountType === 'percentage'
-                        ? ` (${totals.discountValue}%)`
-                        : ''}
-                    </span>
-                    <span className="tabular-nums font-medium text-[#222222]">
-                      -{formatGBP(totals.discountAmount)}
-                    </span>
-                  </div>
-                )}
-
-                {totals.vatEnabled && (
-                  <div className="flex justify-between text-[#4A524E]">
-                    <span>VAT ({totals.vatRate}%)</span>
-                    <span className="tabular-nums font-medium text-[#222222]">
-                      {formatGBP(totals.vatAmount)}
-                    </span>
-                  </div>
-                )}
-
-                <div className="flex justify-between items-center border-t border-[#183C30]/30 pt-2.5 mt-1">
-                  <span className="text-[12.5px] font-bold text-[#183C30]">
-                    Grand Total
-                  </span>
-                  <span className="text-[17px] font-bold text-[#183C30] tabular-nums">
-                    {formatGBP(totals.total)}
-                  </span>
-                </div>
-
-                <div className="flex justify-between text-[10.5px] text-[#4A524E] pt-1">
-                  <span>Amount Received</span>
-                  <span className="tabular-nums font-medium text-[#222222]">
-                    {formatGBP(totals.amountReceived)}
-                  </span>
-                </div>
-
-                {totals.balanceDuePence > 0 && (
-                  <div className="flex justify-between text-[10.5px] font-semibold text-[#222222]">
-                    <span>Balance Due</span>
-                    <span className="tabular-nums">{formatGBP(totals.balanceDue)}</span>
-                  </div>
-                )}
-
-                {totals.changePence > 0 && (
-                  <div className="flex justify-between text-[10.5px] font-semibold text-[#183C30]">
-                    <span>Cash Change</span>
-                    <span className="tabular-nums">{formatGBP(totals.change)}</span>
-                  </div>
-                )}
-              </div>
-            </div>
-
             {(invoice.notes?.trim() || invoice.paymentTerms?.trim()) && (
               <div className="mt-7 grid grid-cols-1 gap-3 text-[10.5px] leading-[1.55]">
                 {invoice.notes?.trim() && (
@@ -259,7 +142,7 @@ export default function ElegantBusinessTemplate({ invoice, totals, snapshot }) {
         </div>
 
         {/* Footer */}
-        <div className="px-[11mm] pb-[10mm] pt-4">
+        <div className="invoice-closing px-[11mm] pb-[10mm] pt-4">
           <div className="border-t border-[#183C30]/20 pt-4 flex items-end justify-between gap-6">
             <div className="text-[10px] leading-[1.55] text-[#454D49]">
               {showBank && (
@@ -338,7 +221,7 @@ export default function ElegantBusinessTemplate({ invoice, totals, snapshot }) {
           </div>
 
           {snapshot?.thankYouMessage && (
-            <div className="mt-5 pt-3 border-t border-[#EEF2F0] text-center text-[10.5px] text-[#183C30]">
+            <div className="mt-5 pt-3 border-t border-[#EEF2F0] text-right break-inside-avoid text-[10.5px] text-[#183C30]">
               {snapshot.thankYouMessage}
             </div>
           )}

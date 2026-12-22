@@ -308,3 +308,30 @@ test('choose status before pricing, change it before save and reopen a receipt a
   await expect(unpaid).toHaveAttribute('aria-pressed', 'true');
   await expect(p.getByRole('heading', { name: /Edit Invoice RE-000001/ })).toBeVisible();
 });
+
+test('numeric columns and VAT share their headings and amount edge', async ({ page: p }) => {
+  await open(p);
+  await fill(p);
+  await p.locator('#discount-value').fill('5');
+  await p.locator('#vat-toggle').check({ force: true });
+  await p.locator('#amount-received').fill('10');
+  for (const template of ['classic', 'minimal', 'elegant']) {
+    await p.locator('#invoice-template').selectOption(template);
+    const figures = p.locator('.' + template + '-paper .invoice-figures:visible').first();
+    await expect(figures.locator('.invoice-total-row')).toHaveCount(6);
+    const edges = await figures.evaluate((block) => {
+      function right(cell) {
+        const range = document.createRange();
+        range.selectNodeContents(cell);
+        return range.getBoundingClientRect().right;
+      }
+      return {
+        headers: [...block.querySelectorAll('th')].slice(1).map(right),
+        values: [...block.querySelectorAll('td')].slice(1).map(right),
+        totals: [...block.querySelectorAll('.invoice-total-row span:last-child')].map(right),
+      };
+    });
+    edges.values.forEach((x, i) => expect(Math.abs(x - edges.headers[i])).toBeLessThan(1));
+    edges.totals.forEach((x) => expect(Math.abs(x - edges.headers[2])).toBeLessThan(1));
+  }
+});

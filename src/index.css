@@ -13,11 +13,13 @@
   --color-line-strong: #cbd1cd;
 
   --font-display:
-    'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI',
-    sans-serif;
+    'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+    'Segoe UI', sans-serif;
   --font-sans:
-    'DM Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    'DM Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI',
+    sans-serif;
+  --font-mono:
+    'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 @layer base {
@@ -184,9 +186,11 @@ main {
     width: 100%;
   }
   #invoice-print-area .a4-paper {
-    display: block !important;
     width: 100% !important;
-    min-height: 0 !important;
+    min-height: 272mm;
+    /* A4 minus two 12mm margins. Allow for repeated headings and unbroken
+       rows on subsequent sheets. Older engines retain the one-sheet minimum. */
+    min-height: calc-size(max-content, 272mm + (round(up, size, 273mm) - 273mm) * 0.9);
     height: auto !important;
     overflow: visible !important;
     padding: 0 !important;
@@ -204,7 +208,92 @@ main {
   #invoice-print-area .overflow-hidden {
     overflow: visible !important;
   }
-  #invoice-print-area .a4-paper > .flex-1 {
-    display: block !important;
+}
+
+.company-heading {
+  font-size: 21px;
+  color: #183c30;
+}
+.minimal-paper .company-heading {
+  font-size: 19px;
+  color: #141414;
+}
+.invoice-figures :is(th, td) {
+  padding: 2.5mm var(--inset);
+  vertical-align: top;
+}
+.invoice-figures :is(th, td):first-child:not([colspan]) {
+  text-align: left;
+}
+.invoice-figures :is(th, td):not(:first-child) {
+  text-align: right;
+  white-space: nowrap;
+}
+.classic-paper thead,
+.classic-paper .grand {
+  background: #183c30;
+  color: white;
+}
+.classic-paper tbody tr:nth-child(even) {
+  background: #fafbfa;
+}
+.minimal-paper thead {
+  background: #f2f2f2;
+  border-block: 1px solid #d6d6d6;
+}
+.elegant-paper thead {
+  color: #183c30;
+  border-block: 2px solid;
+}
+.elegant-paper .invoice-totals {
+  background: #f8faf9;
+  box-shadow: inset 0 0 0 1px #dce3df;
+  border-radius: 6px;
+  padding-block: 8px;
+}
+.invoice-total-row {
+  display: grid;
+  grid-template-columns: 1fr max-content;
+  gap: 8px;
+  align-items: baseline;
+  padding: 4px var(--inset);
+}
+.invoice-total-row.grand {
+  font-weight: 700;
+  font-size: 13px;
+  padding-block: 8px;
+  margin-block: 4px;
+}
+.grand span:last-child {
+  font-size: 16px;
+}
+.classic-paper .grand {
+  border-radius: 4px;
+}
+.minimal-paper .grand {
+  border-block: 2px solid;
+}
+.elegant-paper .grand {
+  color: #183c30;
+  border-top: 1px solid;
+}
+@media print {
+  #invoice-print-area .minimal-paper {
+    padding: 4mm !important;
+  }
+  #invoice-print-area .classic-paper > div:first-child > div:last-child {
+    padding: 8mm 4mm 3mm;
+  }
+  #invoice-print-area .classic-paper > div:last-child {
+    padding: 2mm 4mm 4mm;
+  }
+  #invoice-print-area .elegant-paper > div > div:last-child {
+    padding-bottom: 5mm;
+  }
+  .invoice-figures :is(th, td) {
+    padding-block: 1.85mm;
+  }
+  .invoice-closing {
+    break-inside: avoid;
   }
 }
