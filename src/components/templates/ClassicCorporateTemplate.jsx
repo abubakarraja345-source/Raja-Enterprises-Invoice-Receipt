@@ -1,6 +1,6 @@
+import { CompanyHeading, InvoiceFigures } from './InvoiceFigures.jsx';
 import {
   formatGBP,
-  formatQuantity,
   formatDateDisplayUK,
   formatAddressLines,
   hasBankDetails,
@@ -25,7 +25,7 @@ export default function ClassicCorporateTemplate({ invoice, totals, snapshot }) 
     .filter(Boolean);
 
   return (
-    <div className="a4-paper flex flex-col justify-between bg-white text-[#222222] font-sans">
+    <div className="a4-paper classic-paper flex flex-col justify-between bg-white text-[#222222] font-sans">
       <div>
         {/* Deep forest green top bar */}
         <div className="h-3 w-full bg-[#183C30]" />
@@ -40,21 +40,16 @@ export default function ClassicCorporateTemplate({ invoice, totals, snapshot }) 
                 className="w-16 h-16 object-contain rounded shrink-0"
               />
               <div className="min-w-0">
-                <h1 className="text-[20px] font-bold tracking-tight text-[#183C30] leading-tight">
-                  {company.businessName || 'Raja Enterprises'}
-                </h1>
-                {company.proprietorName && (
-                  <p className="text-[11px] font-medium text-[#4B524E] mt-0.5">
-                    Proprietor: {company.proprietorName}
-                  </p>
-                )}
+                <CompanyHeading company={company} />
                 <div className="text-[10.5px] leading-[1.5] text-[#555C58] mt-1.5 space-y-0.5">
                   {addressLines.map((line, i) => (
                     <div key={i}>{line}</div>
                   ))}
                   {company.phone && <div>Tel: {company.phone}</div>}
                   {company.email && <div>{company.email}</div>}
-                  {company.companyNumber && <div>Company Reg: {company.companyNumber}</div>}
+                  {company.companyNumber && (
+                    <div>Company Reg: {company.companyNumber}</div>
+                  )}
                   {company.vatNumber && <div>VAT Reg: {company.vatNumber}</div>}
                 </div>
               </div>
@@ -124,7 +119,10 @@ export default function ClassicCorporateTemplate({ invoice, totals, snapshot }) 
                     : formatGBP(totals.balanceDue)}
                 </div>
                 <div className="text-[10.5px] text-[#5C6460] mt-1">
-                  Method: <span className="font-medium text-[#222222]">{invoice.paymentMethod}</span>
+                  Method:{' '}
+                  <span className="font-medium text-[#222222]">
+                    {invoice.paymentMethod}
+                  </span>
                 </div>
               </div>
             </div>
@@ -132,119 +130,8 @@ export default function ClassicCorporateTemplate({ invoice, totals, snapshot }) 
 
           {/* Line Items Table */}
           <div className="mt-2">
-            <table className="w-full border-collapse text-[11px]">
-              <thead>
-                <tr className="bg-[#183C30] text-white">
-                  <th className="py-2.5 px-3 text-left font-semibold w-[52%]">
-                    Description
-                  </th>
-                  <th className="py-2.5 px-3 text-right font-semibold w-[14%]">Qty</th>
-                  <th className="py-2.5 px-3 text-right font-semibold w-[17%]">
-                    Unit Price
-                  </th>
-                  <th className="py-2.5 px-3 text-right font-semibold w-[17%]">Amount</th>
-                </tr>
-              </thead>
-              <tbody>
-                {totals.items.length === 0 ? (
-                  <tr className="border-b border-[#E5E9E6]">
-                    <td colSpan={4} className="py-6 px-3 text-center text-[#777E7A]">
-                      No items added yet.
-                    </td>
-                  </tr>
-                ) : (
-                  totals.items.map((item, idx) => (
-                    <tr
-                      key={item.id || idx}
-                      className={`border-b border-[#E5E9E6] ${
-                        idx % 2 === 1 ? 'bg-[#FAFBFA]' : 'bg-white'
-                      }`}
-                    >
-                      <td className="py-2.5 px-3 text-[#222222] whitespace-pre-wrap break-words align-top">
-                        {item.description || '—'}
-                      </td>
-                      <td className="py-2.5 px-3 text-right tabular-nums text-[#3E4440] align-top">
-                        {formatQuantity(item.quantity)}
-                      </td>
-                      <td className="py-2.5 px-3 text-right tabular-nums text-[#3E4440] align-top">
-                        {formatGBP(item.unitPrice)}
-                      </td>
-                      <td className="py-2.5 px-3 text-right tabular-nums font-medium text-[#222222] align-top">
-                        {formatGBP(item.lineTotal)}
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+            <InvoiceFigures totals={totals} invoice={invoice} />
           </div>
-
-          {/* Totals Section */}
-          <div className="flex justify-end mt-6">
-            <div className="w-[46%] text-[11.5px] space-y-2">
-              <div className="flex justify-between text-[#4A514D]">
-                <span>Subtotal</span>
-                <span className="tabular-nums font-medium text-[#222222]">
-                  {formatGBP(totals.subtotal)}
-                </span>
-              </div>
-
-              {totals.discountPence > 0 && (
-                <div className="flex justify-between text-[#4A514D]">
-                  <span>
-                    Discount
-                    {totals.discountType === 'percentage'
-                      ? ` (${totals.discountValue}%)`
-                      : ''}
-                  </span>
-                  <span className="tabular-nums font-medium text-[#222222]">
-                    -{formatGBP(totals.discountAmount)}
-                  </span>
-                </div>
-              )}
-
-              {totals.vatEnabled && (
-                <div className="flex justify-between text-[#4A514D]">
-                  <span>VAT ({totals.vatRate}%)</span>
-                  <span className="tabular-nums font-medium text-[#222222]">
-                    {formatGBP(totals.vatAmount)}
-                  </span>
-                </div>
-              )}
-
-              <div className="flex justify-between items-center bg-[#183C30] text-white px-3.5 py-2.5 rounded mt-2">
-                <span className="font-semibold text-[12px]">Grand Total</span>
-                <span className="font-bold text-[15px] tabular-nums">
-                  {formatGBP(totals.total)}
-                </span>
-              </div>
-
-              <div className="pt-1.5 space-y-1.5 text-[11px]">
-                <div className="flex justify-between text-[#4A514D]">
-                  <span>Amount Received ({invoice.paymentMethod})</span>
-                  <span className="tabular-nums font-medium text-[#222222]">
-                    {formatGBP(totals.amountReceived)}
-                  </span>
-                </div>
-
-                {totals.balanceDuePence > 0 && (
-                  <div className="flex justify-between font-semibold text-[#222222] border-t border-[#E2E6E3] pt-1.5">
-                    <span>Outstanding Balance</span>
-                    <span className="tabular-nums">{formatGBP(totals.balanceDue)}</span>
-                  </div>
-                )}
-
-                {totals.changePence > 0 && (
-                  <div className="flex justify-between font-semibold text-[#183C30] border-t border-[#E2E6E3] pt-1.5">
-                    <span>Cash Change Due</span>
-                    <span className="tabular-nums">{formatGBP(totals.change)}</span>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Notes & Payment Terms */}
           {(invoice.notes?.trim() || invoice.paymentTerms?.trim()) && (
             <div className="mt-8 pt-5 border-t border-[#E2E6E3] grid grid-cols-1 gap-4 text-[10.5px] leading-[1.55]">
               {invoice.notes?.trim() && (
@@ -267,7 +154,7 @@ export default function ClassicCorporateTemplate({ invoice, totals, snapshot }) 
       </div>
 
       {/* Footer: Bank Details + Signature + Thank You */}
-      <div className="px-[16mm] pb-[14mm] pt-4">
+      <div className="invoice-closing px-[16mm] pb-[14mm] pt-4">
         <div className="border-t border-[#DCE1DE] pt-5 flex items-end justify-between gap-8">
           <div className="text-[10.5px] leading-[1.55] text-[#4E5551] flex-1">
             {showBank && (
@@ -344,7 +231,7 @@ export default function ClassicCorporateTemplate({ invoice, totals, snapshot }) 
         </div>
 
         {snapshot?.thankYouMessage && (
-          <div className="mt-6 pt-3 border-t border-[#EEF1EF] text-center text-[10.5px] text-[#5C6460]">
+          <div className="mt-6 pt-3 border-t border-[#EEF1EF] text-right break-inside-avoid text-[10.5px] text-[#5C6460]">
             {snapshot.thankYouMessage}
           </div>
         )}

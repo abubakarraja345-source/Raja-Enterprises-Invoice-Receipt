@@ -1,3 +1,4 @@
+import { columnWidths, insetMm } from './invoiceLayout.js';
 import { validateInvoice } from './validation.js';
 import { safeImage } from './images.js';
 
@@ -94,7 +95,8 @@ function ensureSpace(doc, currentY, neededHeight, marginBottom = 22, onNewPage =
  * Generate a complete, multi-page A4 jsPDF document matching the selected template.
  */
 export async function generateInvoicePdfDocument(invoice, settings = null) {
-  if (!validateInvoice(invoice).isValid) throw Error('Check the invoice before exporting.');
+  if (!validateInvoice(invoice).isValid)
+    throw Error('Check the invoice before exporting.');
   const [{ jsPDF }, { default: autoTable }] = await Promise.all([
     import('jspdf'),
     import('jspdf-autotable'),
@@ -156,9 +158,14 @@ export async function generateInvoicePdfDocument(invoice, settings = null) {
   doc.setFontSize(23);
   doc.text(heading, pageWidth - marginX, 25, { align: 'right' });
   doc.setFontSize(10);
-  doc.text(totals.paymentStatus + '  /  ' + invoice.paymentMethod, pageWidth - marginX, 32, {
-    align: 'right',
-  });
+  doc.text(
+    totals.paymentStatus + '  /  ' + invoice.paymentMethod,
+    pageWidth - marginX,
+    32,
+    {
+      align: 'right',
+    },
+  );
   let cursorY = 41;
   function paragraph(text, bold = false, size = 9) {
     if (!text) return;
@@ -172,10 +179,11 @@ export async function generateInvoicePdfDocument(invoice, settings = null) {
       cursorY += height;
     }
   }
-  paragraph(company.businessName, true, 14);
+  paragraph(company.businessName, true, template === 'minimal' ? 14 : 16);
+  if (company.proprietorName)
+    paragraph('Proprietor: ' + company.proprietorName, false, 10);
   paragraph(
     [
-      company.proprietorName,
       ...addressLines,
       company.phone,
       company.email,
@@ -193,9 +201,16 @@ export async function generateInvoicePdfDocument(invoice, settings = null) {
       (invoice.dueDate ? '     Due ' + formatDateDisplayUK(invoice.dueDate) : ''),
   );
   cursorY += 3;
-  paragraph('Bill to: ' + customer.name, true, 10);
   paragraph(
-    [...customerAddressLines, customer.phone, customer.email].filter(Boolean).join('  |  '),
+    (invoice.documentType === 'Receipt' ? 'Received from: ' : 'Bill to: ') +
+      customer.name,
+    true,
+    10,
+  );
+  paragraph(
+    [...customerAddressLines, customer.phone, customer.email]
+      .filter(Boolean)
+      .join('  |  '),
   );
   cursorY = ensureSpace(doc, cursorY + 3, 25, 18, onPage);
   // ========== LINE ITEMS TABLE (with multi-page support & repeated header) ==========
@@ -233,7 +248,10 @@ export async function generateInvoicePdfDocument(invoice, settings = null) {
             fontStyle: 'bold',
           };
 
+  const cellPadding = { top: 2.8, bottom: 2.8, left: insetMm, right: insetMm };
+  const amountRightX = pageWidth - marginX - insetMm;
   autoTable(doc, {
+    styles: { cellPadding },
     startY: cursorY,
     margin: {
       left: marginX,
@@ -248,21 +266,21 @@ export async function generateInvoicePdfDocument(invoice, settings = null) {
     headStyles: {
       ...tableHeadStyles,
       fontSize: 8.8,
-      cellPadding: { top: 2.8, bottom: 2.8, left: 3, right: 3 },
     },
     bodyStyles: {
       fontSize: 8.8,
       textColor: INK,
-      cellPadding: { top: 2.8, bottom: 2.8, left: 3, right: 3 },
       lineColor: [230, 234, 231],
       lineWidth: { bottom: 0.2 },
     },
-    alternateRowStyles: template === 'classic' ? { fillColor: [250, 251, 250] } : undefined,
-    columnStyles: {
-      0: { cellWidth: contentWidth * 0.52, halign: 'left' },
-      1: { cellWidth: contentWidth * 0.13, halign: 'right' },
-      2: { cellWidth: contentWidth * 0.175, halign: 'right' },
-      3: { cellWidth: contentWidth * 0.175, halign: 'right', fontStyle: 'bold' },
+    alternateRowStyles:
+      template === 'classic' ? { fillColor: [250, 251, 250] } : undefined,
+    columnStyles: columnWidths.map((width) => ({
+      cellWidth: (contentWidth * width) / 100,
+    })),
+    didParseCell({ cell, column }) {
+      cell.styles.halign = column.index ? 'right' : 'left';
+      if (column.index === 3) cell.styles.fontStyle = 'bold';
     },
     didDrawPage: (data) => {
       if (template === 'elegant' && data.pageNumber > 1) {
@@ -310,7 +328,7 @@ export async function generateInvoicePdfDocument(invoice, settings = null) {
     doc.setTextColor(...(opts.color || MUTED));
     doc.text(label, totalsX, tY);
     doc.setTextColor(...(opts.valColor || INK));
-    doc.text(value, pageWidth - marginX - (template === 'elegant' ? 2 : 0), tY, {
+    doc.text(value, amountRightX, tY, {
       align: 'right',
     });
     tY += opts.step || 5.2;
@@ -319,7 +337,9 @@ export async function generateInvoicePdfDocument(invoice, settings = null) {
   drawTotalRow('Subtotal', formatGBP(totals.subtotal));
   if (totals.discountPence > 0) {
     const discLabel =
-      totals.discountType === 'percentage' ? `Discount (${totals.discountValue}%)` : 'Discount';
+      totals.discountType === 'percentage'
+        ? `Discount (${totals.discountValue}%)`
+        : 'Discount';
     drawTotalRow(discLabel, `-${formatGBP(totals.discountAmount)}`);
   }
   if (totals.vatEnabled) {
@@ -333,9 +353,9 @@ export async function generateInvoicePdfDocument(invoice, settings = null) {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9.5);
     doc.setTextColor(255, 255, 255);
-    doc.text('Grand Total', totalsX + 1.5, tY + 1.5);
+    doc.text('Grand Total', totalsX, tY + 1.7);
     doc.setFontSize(12);
-    doc.text(formatGBP(totals.total), pageWidth - marginX - 2.5, tY + 1.7, {
+    doc.text(formatGBP(totals.total), amountRightX, tY + 1.7, {
       align: 'right',
     });
     tY += 9.5;
@@ -367,10 +387,14 @@ export async function generateInvoicePdfDocument(invoice, settings = null) {
     });
   }
 
-  drawTotalRow(`Amount Received (${invoice.paymentMethod})`, formatGBP(totals.amountReceived), {
-    size: 8.5,
-    step: 4.8,
-  });
+  drawTotalRow(
+    `Amount Received (${invoice.paymentMethod})`,
+    formatGBP(totals.amountReceived),
+    {
+      size: 8.5,
+      step: 4.8,
+    },
+  );
   if (totals.balanceDuePence > 0) {
     drawTotalRow('Outstanding Balance', formatGBP(totals.balanceDue), {
       bold: true,
@@ -424,14 +448,36 @@ export async function generateInvoicePdfDocument(invoice, settings = null) {
     paragraph('Authorised Signature', true);
     cursorY += 3;
   }
-  paragraph(snapshot.thankYouMessage, true);
+  // Keep the configurable closing message clear of the page counter.
+  if (snapshot.thankYouMessage) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(...MUTED);
+    const lines = doc.splitTextToSize(snapshot.thankYouMessage, contentWidth);
+    const bottom = pageHeight - 20;
+    const step = 4;
+    const start = bottom - (lines.length - 1) * step;
+    if (cursorY > start) {
+      doc.addPage();
+      onPage();
+      cursorY = 18;
+    }
+    cursorY = Math.max(cursorY, start);
+    for (const line of lines) {
+      cursorY = ensureSpace(doc, cursorY, 0, 20, onPage);
+      doc.text(line, pageWidth - marginX, cursorY, { align: 'right' });
+      cursorY += step;
+    }
+  }
   const pages = doc.getNumberOfPages();
   for (let n = 1; n <= pages; n++) {
     doc.setPage(n);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(...MUTED);
-    doc.text(n + ' / ' + pages, pageWidth - marginX, pageHeight - 12, { align: 'right' });
+    doc.text(n + ' / ' + pages, pageWidth - marginX, pageHeight - 12, {
+      align: 'right',
+    });
   }
   return doc;
 }
@@ -458,7 +504,8 @@ export async function shareOrDownloadInvoicePdf(invoice, settings = null) {
   ) {
     try {
       await navigator.share({
-        title: `${invoice.documentType || 'Invoice'} ${invoice.invoiceNumber || ''}`.trim(),
+        title:
+          `${invoice.documentType || 'Invoice'} ${invoice.invoiceNumber || ''}`.trim(),
         text: `${invoice.documentType || 'Invoice'} from ${
           invoice.businessSnapshot?.companyInformation?.businessName || 'Raja Enterprises'
         }`,

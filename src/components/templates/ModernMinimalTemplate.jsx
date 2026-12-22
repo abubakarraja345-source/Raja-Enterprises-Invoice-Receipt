@@ -1,6 +1,5 @@
+import { CompanyHeading, InvoiceFigures } from './InvoiceFigures.jsx';
 import {
-  formatGBP,
-  formatQuantity,
   formatDateDisplayUK,
   formatAddressLines,
   hasBankDetails,
@@ -25,7 +24,7 @@ export default function ModernMinimalTemplate({ invoice, totals, snapshot }) {
     .filter(Boolean);
 
   return (
-    <div className="a4-paper flex flex-col justify-between bg-white text-[#141414] font-sans px-[18mm] py-[16mm]">
+    <div className="a4-paper minimal-paper flex flex-col justify-between bg-white text-[#141414] font-sans px-[18mm] py-[16mm]">
       <div>
         {/* Minimal Oversized Heading Row */}
         <div className="flex items-start justify-between gap-6 pb-8 border-b-2 border-[#141414]">
@@ -44,12 +43,7 @@ export default function ModernMinimalTemplate({ invoice, totals, snapshot }) {
               alt={`${company.businessName || 'Raja Enterprises'} logo`}
               className="w-12 h-12 object-contain grayscale mb-2"
             />
-            <div className="text-[14px] font-bold text-[#141414]">
-              {company.businessName || 'Raja Enterprises'}
-            </div>
-            {company.proprietorName && (
-              <div className="text-[10.5px] text-[#555555]">{company.proprietorName}</div>
-            )}
+            <CompanyHeading company={company} />
           </div>
         </div>
 
@@ -118,111 +112,8 @@ export default function ModernMinimalTemplate({ invoice, totals, snapshot }) {
 
         {/* Items Table */}
         <div className="mt-7">
-          <table className="w-full border-collapse text-[11px]">
-            <thead>
-              <tr className="bg-[#F2F2F2] text-[#141414] border-y border-[#D6D6D6]">
-                <th className="py-2.5 px-3 text-left font-semibold w-[54%]">
-                  Item / Service
-                </th>
-                <th className="py-2.5 px-3 text-right font-semibold w-[12%]">Qty</th>
-                <th className="py-2.5 px-3 text-right font-semibold w-[17%]">Rate</th>
-                <th className="py-2.5 px-3 text-right font-semibold w-[17%]">Total</th>
-              </tr>
-            </thead>
-            <tbody>
-              {totals.items.length === 0 ? (
-                <tr className="border-b border-[#EAEAEA]">
-                  <td colSpan={4} className="py-6 px-3 text-center text-[#777777]">
-                    No items added yet.
-                  </td>
-                </tr>
-              ) : (
-                totals.items.map((item, idx) => (
-                  <tr key={item.id || idx} className="border-b border-[#EAEAEA]">
-                    <td className="py-3 px-3 text-[#141414] whitespace-pre-wrap break-words align-top">
-                      {item.description || '—'}
-                    </td>
-                    <td className="py-3 px-3 text-right tabular-nums text-[#444444] align-top">
-                      {formatQuantity(item.quantity)}
-                    </td>
-                    <td className="py-3 px-3 text-right tabular-nums text-[#444444] align-top">
-                      {formatGBP(item.unitPrice)}
-                    </td>
-                    <td className="py-3 px-3 text-right tabular-nums font-medium text-[#141414] align-top">
-                      {formatGBP(item.lineTotal)}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+          <InvoiceFigures totals={totals} invoice={invoice} />
         </div>
-
-        {/* Totals */}
-        <div className="flex justify-end mt-8">
-          <div className="w-[45%] space-y-2 text-[11.5px]">
-            <div className="flex justify-between text-[#444444]">
-              <span>Subtotal</span>
-              <span className="tabular-nums text-[#141414]">
-                {formatGBP(totals.subtotal)}
-              </span>
-            </div>
-
-            {totals.discountPence > 0 && (
-              <div className="flex justify-between text-[#444444]">
-                <span>
-                  Discount
-                  {totals.discountType === 'percentage'
-                    ? ` (${totals.discountValue}%)`
-                    : ''}
-                </span>
-                <span className="tabular-nums text-[#141414]">
-                  -{formatGBP(totals.discountAmount)}
-                </span>
-              </div>
-            )}
-
-            {totals.vatEnabled && (
-              <div className="flex justify-between text-[#444444]">
-                <span>VAT ({totals.vatRate}%)</span>
-                <span className="tabular-nums text-[#141414]">
-                  {formatGBP(totals.vatAmount)}
-                </span>
-              </div>
-            )}
-
-            <div className="flex justify-between items-baseline border-t-2 border-b-2 border-[#141414] py-2.5 my-2">
-              <span className="text-[12px] font-bold uppercase tracking-[0.06em]">
-                Total
-              </span>
-              <span className="text-[18px] font-bold tabular-nums">
-                {formatGBP(totals.total)}
-              </span>
-            </div>
-
-            <div className="flex justify-between text-[11px] text-[#444444]">
-              <span>Amount Received</span>
-              <span className="tabular-nums font-medium text-[#141414]">
-                {formatGBP(totals.amountReceived)}
-              </span>
-            </div>
-
-            {totals.balanceDuePence > 0 && (
-              <div className="flex justify-between text-[11px] font-semibold text-[#141414]">
-                <span>Balance Due</span>
-                <span className="tabular-nums">{formatGBP(totals.balanceDue)}</span>
-              </div>
-            )}
-
-            {totals.changePence > 0 && (
-              <div className="flex justify-between text-[11px] font-semibold text-[#141414]">
-                <span>Cash Change</span>
-                <span className="tabular-nums">{formatGBP(totals.change)}</span>
-              </div>
-            )}
-          </div>
-        </div>
-
         {(invoice.notes?.trim() || invoice.paymentTerms?.trim()) && (
           <div className="mt-9 pt-5 border-t border-[#E5E5E5] space-y-3 text-[10.5px] leading-[1.55]">
             {invoice.notes?.trim() && (
@@ -248,7 +139,7 @@ export default function ModernMinimalTemplate({ invoice, totals, snapshot }) {
       </div>
 
       {/* Footer */}
-      <div className="pt-6 border-t border-[#E5E5E5]">
+      <div className="invoice-closing pt-6 border-t border-[#E5E5E5]">
         <div className="flex items-end justify-between gap-8">
           <div className="text-[10.5px] text-[#333333] leading-[1.55]">
             {showBank && (
@@ -264,7 +155,8 @@ export default function ModernMinimalTemplate({ invoice, totals, snapshot }) {
                   )}
                   {bank.accountHolder && (
                     <span>
-                      <strong className="font-semibold">Name:</strong> {bank.accountHolder}
+                      <strong className="font-semibold">Name:</strong>{' '}
+                      {bank.accountHolder}
                     </span>
                   )}
                   {bank.sortCode && (
@@ -312,7 +204,7 @@ export default function ModernMinimalTemplate({ invoice, totals, snapshot }) {
         </div>
 
         {snapshot?.thankYouMessage && (
-          <div className="mt-5 text-[10.5px] text-[#555555] text-center">
+          <div className="mt-5 text-[10.5px] text-[#555555] text-right break-inside-avoid">
             {snapshot.thankYouMessage}
           </div>
         )}
